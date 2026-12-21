@@ -13,7 +13,23 @@ import {
 } from './yahoo.js';
 import { analyzeSymbol } from './analysis.js';
 import { getMarketNews, getNewsForSymbols, getPerStockNews } from './news.js';
-import { getDataDir, getState, mutateState } from './state.js';
+import {
+  MAX_WATCHLIST_NAME_LENGTH,
+  MAX_WATCHLIST_SYMBOLS,
+  MAX_WATCHLISTS,
+  getDataDir,
+  getState,
+} from './state.js';
+import {
+  addWatchlistSymbol,
+  copyWatchlist,
+  createWatchlist,
+  deleteWatchlist,
+  publicWatchlists,
+  removeWatchlistSymbol,
+  renameWatchlist,
+  resolveWatchlist,
+} from './watchlists.js';
 import {
   attachSession,
   checkAuthRateLimit,
@@ -221,7 +237,7 @@ app.use('/api', attachSession);
 
 // ---------- Health ----------
 app.get('/api/health', (req, res) => {
-  const push = getPushConfig();
+  const push = initializePush();
   res.json({
     ok: true,
     name: 'Market Pulse',
@@ -273,11 +289,94 @@ app.get('/api/auth/session', (req, res) => {
 // All other API routes need a signed-in user.
 app.use('/api', requireAuth);
 
-// ---------- Watchlist ----------
+// ---------- Watchlists ----------
+function watchlistIdFromRequest(req, source = 'all') {
+  const fromQuery = typeof req.query?.watchlistId === 'string' ? req.query.watchlistId.trim() : '';
+  const fromBody = typeof req.body?.watchlistId === 'string' ? req.body.watchlistId.trim() : '';
+  if (source === 'query') return fromQuery;
+  if (source === 'body') return fromBody;
+  return fromBody || fromQuery;
+}
+
+async function addSymbolToWatchlist(req, res, rawSymbol, watchlistId) {
+  const symbol = parseSymbolParam(rawSymbol);
+  const state = getState(req.user.id);
+  const rawId = typeof watchlistId === 'string' ? watchlistId.trim() : '';
+  const list = resolveWatchlist(state.watchlists, rawId, { fallback: !rawId });
+  if (list.symbols.includes(symbol)) {
+    return res.json({
+      added: false,
+      alreadyExists: true,
+      symbols: [...list.symbols],
+      watchlist: copyWatchlist(list),
+      watchlists: publicWatchlists(state.watchlists),
+    });
+  }
+  if (list.symbols.length >= MAX_WATCHLIST_SYMBOLS) {
+    const err = new Error(`This watchlist is full (${MAX_WATCHLIST_SYMBOLS} symbols). Remove one first.`);
+    err.status = 400;
+    throw err;
+  }
+  let quote;
+  try {
+    quote = await getQuote(symbol);
+  } catch (err) {
+    const wrapped = new Error(
+      looksNotFound(err.message)
+        ? `No market data was found for ${symbol}. Check the symbol and try again.`
+        : `Market data is unavailable for ${symbol} right now. Try again.`
+    );
+    wrapped.status = looksNotFound(err.message) ? 404 : 502;
+    throw wrapped;
+  }
+  const result = addWatchlistSymbol(req.user.id, list.id, symbol);
+  return res.json({ ...result, quote });
+}
+
+app.get('/api/watchlists', (req, res) => {
+  const state = getState(req.user.id);
+  res.json({
+    watchlists: publicWatchlists(state.watchlists),
+    maxWatchlists: MAX_WATCHLISTS,
+    maxSymbols: MAX_WATCHLIST_SYMBOLS,
+    maxNameLength: MAX_WATCHLIST_NAME_LENGTH,
+  });
+});
+
+app.post('/api/watchlists', (req, res) => {
+  res.status(201).json(createWatchlist(req.user.id, req.body?.name));
+});
+
+app.patch('/api/watchlists/:id', (req, res) => {
+  res.json(renameWatchlist(req.user.id, req.params.id, req.body?.name));
+});
+
+app.delete('/api/watchlists/:id', (req, res) => {
+  res.json(deleteWatchlist(req.user.id, req.params.id));
+});
+
+app.post(
+  '/api/watchlists/:id/symbols',
+  asyncRoute(async (req, res) => {
+    await addSymbolToWatchlist(req, res, req.body?.symbol, req.params.id);
+  })
+);
+
+app.delete(
+  '/api/watchlists/:id/symbols/:symbol',
+  asyncRoute(async (req, res) => {
+    const symbol = parseSymbolParam(req.params.symbol);
+    res.json(removeWatchlistSymbol(req.user.id, req.params.id, symbol));
+  })
+);
+
+// Old single-watchlist routes keep working. Without an id they use the first list.
 app.get(
   '/api/watchlist',
   asyncRoute(async (req, res) => {
-    const symbols = [...getState(req.user.id).watchlist];
+    const state = getState(req.user.id);
+    const current = resolveWatchlist(state.watchlists, watchlistIdFromRequest(req, 'query'), { fallback: true });
+    const symbols = [...current.symbols];
     const indexSymbols = INDICES.map((index) => index.symbol);
     const { quotes: quoteMap, errors } = await getQuotes([...symbols, ...indexSymbols]);
     const quotes = symbols.map((symbol) => quoteMap.get(symbol)).filter(Boolean);
@@ -297,6 +396,8 @@ app.get(
       };
     }).filter(Boolean);
     res.json({
+      watchlist: copyWatchlist(current),
+      watchlists: publicWatchlists(state.watchlists),
       symbols,
       quotes,
       failed,
@@ -312,33 +413,7 @@ app.get(
 app.post(
   '/api/watchlist',
   asyncRoute(async (req, res) => {
-    const symbol = parseSymbolParam(req.body?.symbol);
-    const state = getState(req.user.id);
-    if (state.watchlist.includes(symbol)) {
-      return res.json({ added: false, alreadyExists: true, symbols: [...state.watchlist] });
-    }
-    if (state.watchlist.length >= 30) {
-      const err = new Error('The watchlist is full (30 symbols). Remove one first.');
-      err.status = 400;
-      throw err;
-    }
-    let quote;
-    try {
-      quote = await getQuote(symbol);
-    } catch (err) {
-      const wrapped = new Error(
-        looksNotFound(err.message)
-          ? `No market data was found for ${symbol}. Check the symbol and try again.`
-          : `Market data is unavailable for ${symbol} right now. Try again.`
-      );
-      wrapped.status = looksNotFound(err.message) ? 404 : 502;
-      throw wrapped;
-    }
-    const symbols = mutateState(req.user.id, (draft) => {
-      if (!draft.watchlist.includes(symbol)) draft.watchlist.push(symbol);
-      return [...draft.watchlist];
-    });
-    res.json({ added: true, symbols, quote });
+    await addSymbolToWatchlist(req, res, req.body?.symbol, watchlistIdFromRequest(req, 'body'));
   })
 );
 
@@ -346,12 +421,10 @@ app.delete(
   '/api/watchlist/:symbol',
   asyncRoute(async (req, res) => {
     const symbol = parseSymbolParam(req.params.symbol);
-    const result = mutateState(req.user.id, (state) => {
-      const before = state.watchlist.length;
-      state.watchlist = state.watchlist.filter((item) => item !== symbol);
-      return { removed: state.watchlist.length !== before, symbols: [...state.watchlist] };
-    });
-    res.json(result);
+    const state = getState(req.user.id);
+    const rawId = watchlistIdFromRequest(req);
+    const list = resolveWatchlist(state.watchlists, rawId, { fallback: !rawId });
+    res.json(removeWatchlistSymbol(req.user.id, list.id, symbol));
   })
 );
 
@@ -405,7 +478,9 @@ app.get(
     const symbol = parseSymbolParam(req.params.symbol);
     try {
       const overview = await getOverview(symbol);
-      res.json({ ...overview, inWatchlist: getState(req.user.id).watchlist.includes(overview.symbol) });
+      const state = getState(req.user.id);
+      const current = resolveWatchlist(state.watchlists, watchlistIdFromRequest(req, 'query'), { fallback: true });
+      res.json({ ...overview, inWatchlist: current.symbols.includes(overview.symbol) });
     } catch (err) {
       const wrapped = new Error(
         looksNotFound(err.message)
@@ -458,7 +533,7 @@ app.get(
     if (typeof req.query.symbols === 'string' && req.query.symbols.trim()) {
       symbols = parseSymbolsList(req.query.symbols).slice(0, 15);
     } else {
-      symbols = [...getState(req.user.id).watchlist].slice(0, 15);
+      symbols = [...getState(req.user.id).watchlists[0].symbols].slice(0, 15);
     }
     const settled = await Promise.allSettled(symbols.map((symbol) => analyzeSymbol(symbol)));
     const analyses = [];
@@ -498,7 +573,7 @@ app.get(
     }
 
     if (scope === 'watchlist') {
-      const symbols = [...getState(req.user.id).watchlist].slice(0, 12);
+      const symbols = [...getState(req.user.id).watchlists[0].symbols].slice(0, 12);
       if (!symbols.length) {
         return res.json({ scope: 'watchlist', symbols: [], items: [], failed: [], updatedAt: Date.now() });
       }

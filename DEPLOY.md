@@ -1,4 +1,126 @@
-# Deploy Market Pulse to Render (phone guide)
+# Deploy Market Pulse (iPhone guide)
+
+Market Pulse needs one Node web service with a writable disk for accounts, sessions, alerts, push keys, and user data. You can deploy it from an iPhone browser in two ways:
+
+- **Option A — Railway Free (recommended for a $0 site):** no bank card, a normal `up.railway.app` link, and a 0.5 GB volume (a small disk that keeps data when the service restarts or sleeps). The service sleeps when idle, and new accounts start with a 30-day free Trial.
+- **Option B — Render (paid, always on):** about US$7.25/month for a small instance and a 1 GB persistent disk. Use this if you want no sleeping and a larger disk.
+
+## Option A — Railway Free (iPhone guide)
+
+This is the shortest free way to get a public link. Railway Free costs $0, needs no bank card, and keeps data on a 0.5 GB volume. See [Railway Free plan limits](#railway-free-plan-limits) below for the Trial, sleep, and credit rules.
+
+### A1. Make a GitHub repository
+
+Do this in Safari on the iPhone.
+
+1. Go to **github.com/new** and sign in, or create a GitHub account first.
+2. **Repository name:** `market-pulse`.
+3. Turn **Add a README file** ON. GitHub Codespaces needs at least one file to open.
+4. Choose **Public** or **Private**.
+5. Tap **Create repository**.
+
+If you already have a `market-pulse` repository, skip this step.
+
+### A2. Put the updated code on GitHub with a free Codespace
+
+A Codespace is a computer that runs in your phone browser. You do not need to install an app.
+
+1. Open your `market-pulse` repository on GitHub.
+2. Tap the green **Code** button, then **Codespaces**, then **Create codespace on main**.
+3. Wait for the editor to open.
+4. Tap the menu icon (☰), then **Terminal**, then **New Terminal**.
+5. Put the zip file into the Codespace with one of these two methods:
+   - **If you have a zip download link:** run this command, but first replace `PASTE_YOUR_ZIP_LINK` with the full link, including any `?raw=1` part:
+     ```bash
+     curl -fL -o app.zip "PASTE_YOUR_ZIP_LINK"
+     ```
+     The link must stay valid while you run the command. Links from Freebuff expire after 7 days. If your link has expired, ask for a fresh link, or use the next method.
+   - **If the zip is in the iPhone Files app:** download the zip in Safari first. In the Files app, rename the zip to `app.zip` if needed. In the Codespace, tap the menu icon (☰), then **Explorer**. Tap the three-dot menu in the Explorer panel, tap **Upload...**, and choose `app.zip`. If you upload it with another name, change `app.zip` in the commands below to that name.
+6. In the terminal, paste these commands and press Enter. To paste on iPhone, long-press in the terminal and tap **Paste**. Tap **Allow** if asked.
+
+```bash
+python3 -m zipfile -e app.zip .
+rm app.zip
+git config user.email "you@users.noreply.github.com"
+git config user.name "Market Pulse"
+git add -A
+git commit -m "Add Market Pulse"
+git push
+```
+
+7. Wait until the prompt returns. Refresh the GitHub repository page. You should see `server`, `src`, `package.json`, and other files.
+8. Optional: delete the Codespace to save your free GitHub hours. Open **github.com/codespaces**, tap the three-dot menu, then **Delete**.
+
+### A3. Make a Railway project
+
+1. Go to **railway.com**, tap **Login**, then **Sign in with GitHub**. Approve access.
+2. If Railway asks for a plan, choose **Free**. Do not enter a bank card. New Railway accounts start with a 30-day free Trial.
+3. On the dashboard, tap **+ New Project**, then **Deploy from GitHub repo**.
+4. If asked, connect GitHub, select `market-pulse`, then tap **Deploy Now**.
+5. Wait for the service box to appear. The first build may fail before you add the settings below. That is normal.
+
+`render.yaml` is for Option B. Railway ignores it.
+
+### A4. Set the build and start commands
+
+1. Tap the service box, then open **Settings**.
+2. Set **Custom Build Command** to `npm ci --include=dev && npm run build`.
+3. Set **Custom Start Command** to `npm start`.
+4. Set **Healthcheck Path** to `/api/health`.
+
+Railway may call these fields **Build Command**, **Start Command**, and **Healthcheck Path**. Use the same values.
+
+### A5. Add three variables
+
+Open the **Variables** tab. Add each of these with **+ New Variable**:
+
+| Name | Value | Notes |
+| --- | --- | --- |
+| `DATA_DIR` | `/data` | Must match the volume mount path. |
+| `NODE_ENV` | `production` | Enables production HTTPS cookies and behaviour. |
+| `RAILWAY_RUN_UID` | `0` | Lets the server write to the mounted volume. |
+
+Do not set `PORT`. Railway sets it for you. Leave VAPID keys unset; the server creates and saves them in `/data/vapid.json`.
+
+### A6. Add the volume
+
+1. Open the service **Settings**.
+2. Find **Volumes** and tap **Add Volume**. On some phone layouts, tap the three-dot menu on the service box, then **Attach Volume**.
+3. Set **Mount Path** to `/data` exactly.
+4. Save.
+
+The free volume is 0.5 GB. That is enough for accounts, sessions, up to 10 watchlists per user, alerts, notifications, and push data. Existing accounts migrate automatically: the old watchlist becomes the first list, named "My Watchlist".
+
+### A7. Generate the public link and deploy
+
+1. Open the service **Settings**, then **Networking**, then **Public Networking**.
+2. Tap **Generate Domain**.
+3. Copy the link. It looks like `https://market-pulse-production-xxxx.up.railway.app`.
+4. If the service does not deploy by itself, tap **Deploy**, or open the three-dot menu and tap **Redeploy**.
+5. Wait until the build and deploy finish with a green status.
+6. Open the link in Safari. Check the lock icon, create an account, add a ticker, and test an alert. On the Watchlist page, try creating and switching lists. On a stock page, drag on the chart and check that the top price follows your finger, then returns to the live price when you let go.
+7. To check the server, open the link with `/api/health` at the end. It should show `"ok":true`.
+
+### A8. Turn on iPhone notifications
+
+1. Open the link in Safari.
+2. Tap **Share**, then **Add to Home Screen**, then **Add**.
+3. Open Market Pulse from the new Home Screen icon.
+4. Sign in, open **Alerts**, tap **Enable notifications**, then **Allow**.
+5. Tap **Send test push**. iPhone needs iOS 16.4 or later for web push.
+
+### Railway Free plan limits
+
+- **First 30 days:** free Trial, always on, with a one-time $5 credit. When the Trial ends, the service stops. Before day 30, open **railway.com/workspace/plans**, choose **Free**, then redeploy. Do the same if the service stops early because the Trial credit is spent.
+- **Free plan:** $5 of usage each month, no bank card, 1 project, 0.5 GB memory, and one 0.5 GB volume. You get a normal `up.railway.app` link. A custom domain is not included on Free.
+- **Sleep:** the service sleeps after 5–10 minutes with no outbound traffic. Your data stays on the volume. The next visit wakes it. The first load may take a few seconds or show an error once; reload the page. When you have active alerts, the alert checker sends price requests every 12 seconds, so the service stays awake.
+- **Credit limit:** the $5 covers about 500 MB of memory around the clock, or 0.25 of a CPU, or 100 GB of traffic. CPU, memory, traffic, and volume storage all use the same $5. If the $5 runs out, the service stops until the next month, but the data stays. In a local test, the server used about 110 MB of memory, so it should fit. Check Railway's usage page after the first day.
+- **Trial network limit:** if prices or push fail during the first 30 days, your Trial may have limited outbound network access. Open **railway.com/verify** to verify with GitHub, or switch to the Free plan and redeploy.
+- **Address changes:** installing the app and push subscriptions are tied to the web address. If you change the address, add it to the Home Screen again and turn notifications on again.
+
+---
+
+## Option B — Render (paid, always on, iPhone guide)
 
 Market Pulse runs on Render as one Node web service. Render builds the React frontend, serves it from the Node server, and keeps app data on a small persistent disk.
 
@@ -103,7 +225,7 @@ Do not commit keys to GitHub. `.env` files, `data/state.json`, and `data/vapid.j
 - Each person creates an account with email and password. Emails are stored in lowercase. Passwords must have at least 8 characters and are stored as salted scrypt hashes in `/var/data/state.json`.
 - Sign-in creates a random 32-byte session token. The server stores only a SHA-256 hash of the token. The browser receives the token in an `HttpOnly` and `SameSite=Lax` cookie; the cookie also has `Secure` when the site uses HTTPS. A session expires after 30 days without activity, and the expiry slides forward when the user is active.
 - **No extra environment variable or session secret is needed.** Sessions use random server-side tokens stored in `state.json`, so there is no signing key to manage. Keep `DATA_DIR=/var/data` and the persistent disk; that is where accounts and sessions live.
-- Sign-in and sign-up allow 10 tries per 15 minutes for each IP address and email pair.
+- Sign-in and sign-up allow 10 tries per 15 minutes for each IP address and email pair, plus 100 tries per 15 minutes per IP address. Signing out also turns off push for the current browser.
 - There is no email verification and no password reset email yet. A user who forgets a password needs a new account until a mail service is added.
 - Older single-user data: if `/var/data/state.json` came from the previous version, startup saves a copy as `/var/data/state.v1.json` and starts the accounts version with no users. The old watchlist, alerts, notifications and push devices stay in that backup but are not attached to a new account. The first user must sign up, add tickers again, create alerts again, and turn notifications on again.
 

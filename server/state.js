@@ -8,11 +8,16 @@ const ROOT = path.resolve(__dirname, '..');
 const DATA_DIR = path.resolve(process.env.DATA_DIR?.trim() || path.join(ROOT, 'data'));
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 const LEGACY_BACKUP_FILE = path.join(DATA_DIR, 'state.v1.json');
+const RECOVERY_BACKUP_FILE = path.join(DATA_DIR, 'state.recovery.json');
 
 export const DEFAULT_SYMBOLS = ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMZN', 'SPY', 'BTC-USD'];
-export const MAX_NOTIFICATIONS = 150;
+export const DEFAULT_WATCHLIST_NAME = 'My Watchlist';
+export const MAX_WATCHLISTS = 10;
+export const MAX_WATCHLIST_SYMBOLS = 30;
+export const MAX_WATCHLIST_NAME_LENGTH = 40;
 export const MAX_PUSH_SUBSCRIPTIONS = 10;
-export const MAX_SESSIONS_PER_USER = 50;
+const MAX_NOTIFICATIONS = 150;
+const MAX_SESSIONS_PER_USER = 50;
 const STATE_VERSION = 2;
 
 export function getDataDir() {
@@ -23,12 +28,56 @@ export function getStateFilePath() {
   return STATE_FILE;
 }
 
-export function getLegacyBackupFilePath() {
-  return LEGACY_BACKUP_FILE;
+function normalizeWatchlistSymbols(raw) {
+  return Array.isArray(raw) ? Array.from(new Set(raw.map(cleanSymbol).filter(Boolean))) : [];
+}
+
+function newWatchlist(name, symbols = []) {
+  return { id: crypto.randomUUID(), name, symbols: normalizeWatchlistSymbols(symbols) };
 }
 
 function defaultUserState() {
-  return { watchlist: [...DEFAULT_SYMBOLS], alerts: [], notifications: [], pushSubscriptions: [] };
+  return {
+    watchlists: [newWatchlist(DEFAULT_WATCHLIST_NAME, DEFAULT_SYMBOLS)],
+    alerts: [],
+    notifications: [],
+    pushSubscriptions: [],
+  };
+}
+
+// Converts the old single watchlist into the first named list. New-format lists are kept as-is.
+function normalizeWatchlists(raw) {
+  const out = [];
+  const seenIds = new Set();
+  const seenNames = new Set();
+  const rawLists = Array.isArray(raw?.watchlists) ? raw.watchlists : null;
+  if (rawLists) {
+    for (const item of rawLists) {
+      if (!item || typeof item !== 'object') continue;
+      let id = typeof item.id === 'string' ? item.id.trim() : '';
+      if (!id || seenIds.has(id)) id = crypto.randomUUID();
+      let name = typeof item.name === 'string' ? item.name.trim().slice(0, MAX_WATCHLIST_NAME_LENGTH) : '';
+      if (!name) name = out.length === 0 ? DEFAULT_WATCHLIST_NAME : `Watchlist ${out.length + 1}`;
+      if (seenNames.has(name.toLowerCase())) {
+        const base = name.slice(0, MAX_WATCHLIST_NAME_LENGTH - 4);
+        let suffix = 2;
+        name = `${base} (${suffix})`;
+        while (seenNames.has(name.toLowerCase())) {
+          suffix += 1;
+          name = `${base} (${suffix})`;
+        }
+      }
+      seenIds.add(id);
+      seenNames.add(name.toLowerCase());
+      out.push({ id, name, symbols: normalizeWatchlistSymbols(item.symbols) });
+      if (out.length >= MAX_WATCHLISTS) break;
+    }
+  }
+  if (out.length === 0) {
+    const symbols = Array.isArray(raw?.watchlist) ? normalizeWatchlistSymbols(raw.watchlist) : [...DEFAULT_SYMBOLS];
+    out.push(newWatchlist(DEFAULT_WATCHLIST_NAME, symbols));
+  }
+  return out;
 }
 
 function defaultStore() {
@@ -68,11 +117,8 @@ function normalizePushSubscriptions(raw) {
 
 function normalizeUserState(raw) {
   if (!raw || typeof raw !== 'object') return defaultUserState();
-  const watchlist = Array.isArray(raw.watchlist)
-    ? Array.from(new Set(raw.watchlist.map(cleanSymbol).filter(Boolean)))
-    : [...DEFAULT_SYMBOLS];
   return {
-    watchlist,
+    watchlists: normalizeWatchlists(raw),
     alerts: Array.isArray(raw.alerts) ? raw.alerts.filter((item) => item && typeof item === 'object') : [],
     notifications: Array.isArray(raw.notifications)
       ? raw.notifications.filter((item) => item && typeof item === 'object').slice(0, MAX_NOTIFICATIONS)
@@ -196,13 +242,36 @@ function readMtime() {
   }
 }
 
+function backupStateText(rawText) {
+  if (typeof rawText !== 'string' || !rawText) return null;
+  const target = [LEGACY_BACKUP_FILE, RECOVERY_BACKUP_FILE].find((file) => !fs.existsSync(file));
+  if (!target) return null;
+  try {
+    atomicWriteText(target, rawText);
+    return target;
+  } catch (err) {
+    console.warn(`[state] Could not save a copy of the old state file: ${err.message}`);
+    return null;
+  }
+}
+
 function load() {
+  let rawText = null;
   try {
     if (!fs.existsSync(STATE_FILE)) return defaultStore();
     const mtime = fs.statSync(STATE_FILE).mtimeMs;
     lastMtimeMs = mtime;
-    const rawText = fs.readFileSync(STATE_FILE, 'utf8');
-    const parsed = JSON.parse(rawText);
+    rawText = fs.readFileSync(STATE_FILE, 'utf8');
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (err) {
+      const backup = backupStateText(rawText);
+      console.warn(
+        `[state] Could not parse ${STATE_FILE} (${err.message}). Saved raw copy to ${backup || 'an existing backup'} and starting with empty accounts state.`
+      );
+      return defaultStore();
+    }
     if (
       parsed &&
       typeof parsed === 'object' &&
@@ -213,23 +282,22 @@ function load() {
     ) {
       return normalizeStore(parsed);
     }
+    const backup = backupStateText(rawText);
     if (isLegacyState(parsed)) {
-      try {
-        if (!fs.existsSync(LEGACY_BACKUP_FILE)) {
-          atomicWriteText(LEGACY_BACKUP_FILE, rawText);
-        }
-      } catch (err) {
-        console.warn(`[state] Could not back up legacy state file: ${err.message}`);
-      }
       console.warn(
-        `[state] Found single-user state from an older version. It is kept in ${LEGACY_BACKUP_FILE} and is not used by the accounts version.`
+        `[state] Found single-user state from an older version. It is kept in ${backup || 'an existing backup'} and is not used by the accounts version.`
       );
-      return defaultStore();
+    } else {
+      console.warn(
+        `[state] State file has an unknown shape. Saved raw copy to ${backup || 'an existing backup'} and starting with empty accounts state.`
+      );
     }
-    console.warn('[state] State file has an unknown shape. Starting with empty accounts state.');
     return defaultStore();
   } catch (err) {
-    console.warn(`[state] Could not read ${STATE_FILE}; starting with empty accounts state (${err.message})`);
+    const backup = rawText != null ? backupStateText(rawText) : null;
+    console.warn(
+      `[state] Could not read ${STATE_FILE}; starting with empty accounts state (${err.message})${backup ? `; saved raw copy to ${backup}` : ''}`
+    );
     return defaultStore();
   }
 }
@@ -298,12 +366,6 @@ export function findUserByEmail(email) {
   const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!normalized) return null;
   const user = store.users.find((item) => item.email === normalized);
-  return user ? { ...user } : null;
-}
-
-export function findUserById(id) {
-  syncFromDisk();
-  const user = store.users.find((item) => item.id === id);
   return user ? { ...user } : null;
 }
 

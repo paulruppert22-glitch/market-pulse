@@ -26,6 +26,7 @@ import { ScoreRing } from '../components/ScoreRing';
 import { SignalBadge } from '../components/SignalBadge';
 import {
   fmtChangeAmount,
+  fmtChartTooltip,
   fmtClock,
   fmtCompact,
   fmtNumber,
@@ -37,6 +38,7 @@ import {
   toneClass,
 } from '../format';
 import { toast } from '../toast';
+import { useWatchlists } from '../WatchlistContext';
 import type {
   Analysis,
   ChartResponse,
@@ -44,6 +46,7 @@ import type {
   NewsResponse,
   Overview,
   Signal,
+  WatchlistItem,
 } from '../types';
 
 const RANGES = [
@@ -89,6 +92,7 @@ export default function StockPage() {
 function StockPageContent({ symbol }: { symbol: string }) {
   const [searchParams] = useSearchParams();
   const focusAnalysis = searchParams.get('focus') === 'analysis';
+  const { selectedId, selected, syncWatchlists } = useWatchlists();
 
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -109,6 +113,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
   const [chartLoading, setChartLoading] = useState(true);
   const [chartError, setChartError] = useState<string | null>(null);
   const [chartRetry, setChartRetry] = useState(0);
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const [alertOpen, setAlertOpen] = useState(false);
   const [addingWatchlist, setAddingWatchlist] = useState(false);
@@ -129,7 +134,8 @@ function StockPageContent({ symbol }: { symbol: string }) {
     if (!symbol || overviewInFlight.current) return;
     overviewInFlight.current = true;
     try {
-      const next = await apiGet<Overview>(`/api/stocks/${encodeURIComponent(symbol)}/overview`);
+      const query = selectedId ? `?watchlistId=${encodeURIComponent(selectedId)}` : '';
+      const next = await apiGet<Overview>(`/api/stocks/${encodeURIComponent(symbol)}/overview${query}`);
       overviewRef.current = next;
       setOverview(next);
       setOverviewError(null);
@@ -142,7 +148,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
       overviewInFlight.current = false;
       setOverviewLoading(false);
     }
-  }, [symbol]);
+  }, [symbol, selectedId]);
 
   useEffect(() => {
     void loadOverview();
@@ -227,6 +233,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
   useEffect(() => {
     if (!symbol) return undefined;
     let cancelled = false;
+    setHoverIndex(null);
     setChart(null);
     setChartError(null);
     setChartLoading(true);
@@ -277,12 +284,25 @@ function StockPageContent({ symbol }: { symbol: string }) {
 
   const handleAddWatchlist = async () => {
     if (addingWatchlist) return;
+    if (!selectedId) {
+      toast('Choose a watchlist on the Watchlist page first.', 'error');
+      return;
+    }
     setAddingWatchlist(true);
     try {
-      await apiSend<{ added: boolean }>('/api/watchlist', 'POST', { symbol });
+      const response = await apiSend<{
+        added: boolean;
+        alreadyExists?: boolean;
+        watchlists?: WatchlistItem[];
+      }>(`/api/watchlists/${encodeURIComponent(selectedId)}/symbols`, 'POST', { symbol });
+      if (response.watchlists) syncWatchlists(response.watchlists);
       setOverview((previous) => (previous ? { ...previous, inWatchlist: true } : previous));
       overviewRef.current = overviewRef.current ? { ...overviewRef.current, inWatchlist: true } : overviewRef.current;
-      toast(`${symbol} added to watchlist`, 'success');
+      const listName = selected?.name || 'watchlist';
+      toast(
+        response.added ? `${symbol} added to ${listName}` : `${symbol} is already in ${listName}`,
+        response.added ? 'success' : 'info'
+      );
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -292,16 +312,29 @@ function StockPageContent({ symbol }: { symbol: string }) {
 
   const alertSymbols = useMemo(() => [symbol], [symbol]);
 
-  // ----- Chart summary values -----
+  // ----- Chart summary values, including the hovered chart point -----
   const chartPoints = chart?.points || [];
   const rangeBase = chart ? (range === '1d' ? chart.previousClose : chartPoints[0]?.c ?? chart.previousClose) : null;
-  const rangeChangePct =
+  const liveRangeChangePct =
     chart && isNumber(rangeBase) && rangeBase !== 0 ? ((chart.last - rangeBase) / rangeBase) * 100 : null;
+  const safeHoverIndex =
+    hoverIndex != null && chartPoints.length ? Math.max(0, Math.min(chartPoints.length - 1, hoverIndex)) : null;
+  const hoverPoint = safeHoverIndex != null ? chartPoints[safeHoverIndex] : null;
+  const hoverChange = hoverPoint && isNumber(rangeBase) ? hoverPoint.c - rangeBase : null;
+  const hoverChangePct =
+    hoverPoint && isNumber(rangeBase) && rangeBase !== 0 ? ((hoverPoint.c - rangeBase) / rangeBase) * 100 : null;
+  const chartHovering = hoverPoint != null;
+  const topPrice = hoverPoint ? hoverPoint.c : overview?.price;
+  const topChange = hoverPoint ? hoverChange : overview?.change;
+  const topChangePct = hoverPoint ? hoverChangePct : overview?.changePercent;
+  const topChangeLabel = hoverPoint ? RANGE_WORDS[range] : 'today';
+  const chartChangePct = hoverPoint ? hoverChangePct : liveRangeChangePct;
   const chartHigh = chartPoints.length ? Math.max(...chartPoints.map((point) => point.c)) : null;
   const chartLow = chartPoints.length ? Math.min(...chartPoints.map((point) => point.c)) : null;
 
   const heroStateClass = overview ? marketStateClass(overview.marketState) : 'is-closed';
   const currency = overview?.currency || 'USD';
+  const inSelectedList = selected ? selected.symbols.includes(symbol) : Boolean(overview?.inWatchlist);
 
   return (
     <div className="page stock-page">
@@ -379,34 +412,51 @@ function StockPageContent({ symbol }: { symbol: string }) {
               </div>
             </div>
 
-            <div className="detail-price-row">
-              <div className="detail-price">{fmtPrice(overview.price, currency)}</div>
-              <div className={`detail-change ${toneClass(overview.changePercent)}`}>
-                <span className="detail-change-amount">{fmtChangeAmount(overview.change, currency)}</span>
-                <span className={`change-pill ${toneClass(overview.changePercent)}`}>
-                  {fmtPercent(overview.changePercent)}
+            <div className='detail-price-row'>
+              <div className='detail-price'>{fmtPrice(topPrice, currency)}</div>
+              <div className={`detail-change ${toneClass(topChangePct)}`}>
+                <span className='detail-change-amount'>{fmtChangeAmount(topChange, currency)}</span>
+                <span className={`change-pill ${toneClass(topChangePct)}`}>
+                  {fmtPercent(topChangePct)}
                 </span>
-                <span className="detail-change-label">today</span>
+                <span className='detail-change-label'>{topChangeLabel}</span>
               </div>
             </div>
-            <p className="detail-asof">
-              <span className="live-dot" aria-hidden="true" /> As of {fmtShortTime(overview.marketTime * 1000)} ·{' '}
-              {overview.source} · updates every 5s
+            <p className={`detail-asof ${chartHovering ? 'is-chart-point' : ''}`}>
+              {chartHovering && hoverPoint ? (
+                <>
+                  <span className='chart-point-dot' aria-hidden='true' /> At {fmtChartTooltip(hoverPoint.t, range)} · chart price
+                </>
+              ) : (
+                <>
+                  <span className='live-dot' aria-hidden='true' /> As of {fmtShortTime(overview.marketTime * 1000)} ·{' '}
+                  {overview.source} · updates every 5s
+                </>
+              )}
             </p>
 
             <div className="detail-actions">
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setAlertOpen(true)}>
                 <BellPlus size={16} /> Set alert
               </button>
-              {!overview.inWatchlist && (
+              {!inSelectedList && (
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => void handleAddWatchlist()}
-                  disabled={addingWatchlist}
+                  disabled={addingWatchlist || !selectedId}
+                  title={selected ? `Add to ${selected.name}` : 'Add to watchlist'}
                 >
                   {addingWatchlist ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
-                  {addingWatchlist ? 'Adding…' : 'Add to watchlist'}
+                  {addingWatchlist ? (
+                    'Adding…'
+                  ) : selected ? (
+                    <>
+                      Add to <span className="add-list-name">{selected.name}</span>
+                    </>
+                  ) : (
+                    'Add to watchlist'
+                  )}
                 </button>
               )}
             </div>
@@ -419,7 +469,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
                 <div className="chart-title-block">
                   <p className="section-kicker">PRICE CHART</p>
                   <div className="chart-performance">
-                    <strong className={toneClass(rangeChangePct)}>{fmtPercent(rangeChangePct)}</strong>
+                    <strong className={toneClass(chartChangePct)}>{fmtPercent(chartChangePct)}</strong>
                     <span>{RANGE_WORDS[range]}</span>
                   </div>
                 </div>
@@ -431,7 +481,10 @@ function StockPageContent({ symbol }: { symbol: string }) {
                       role="tab"
                       aria-selected={range === item.key}
                       className={`range-tab ${range === item.key ? 'active' : ''}`}
-                      onClick={() => setRange(item.key)}
+                      onClick={() => {
+                        setHoverIndex(null);
+                        setRange(item.key);
+                      }}
                     >
                       {item.label}
                     </button>
@@ -461,8 +514,10 @@ function StockPageContent({ symbol }: { symbol: string }) {
                   points={chart.points}
                   range={range}
                   previousClose={chart.previousClose}
-                  positive={rangeChangePct == null ? true : rangeChangePct >= 0}
+                  positive={liveRangeChangePct == null ? true : liveRangeChangePct >= 0}
                   currency={currency}
+                  hoverIndex={safeHoverIndex}
+                  onHoverIndexChange={setHoverIndex}
                 />
               ) : null}
 

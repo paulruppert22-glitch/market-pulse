@@ -29,6 +29,7 @@ fs.writeFileSync(path.join(dataDir, 'state.json'), JSON.stringify(legacyState, n
 const state = await import('../server/state.js');
 const auth = await import('../server/auth.js');
 const { app } = await import('../server/index.js');
+const alerts = await import('../server/alerts.js');
 
 const originalFetch = globalThis.fetch;
 const chart1d = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, 'chart-aapl-1d.json'), 'utf8'));
@@ -176,6 +177,12 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
       ['GET', '/api/watchlist'],
       ['POST', '/api/watchlist', { symbol: 'AAPL' }],
       ['DELETE', '/api/watchlist/AAPL'],
+      ['GET', '/api/watchlists'],
+      ['POST', '/api/watchlists', { name: 'Test' }],
+      ['PATCH', '/api/watchlists/list-id', { name: 'Test' }],
+      ['DELETE', '/api/watchlists/list-id'],
+      ['POST', '/api/watchlists/list-id/symbols', { symbol: 'AAPL' }],
+      ['DELETE', '/api/watchlists/list-id/symbols/AAPL'],
       ['GET', '/api/alerts'],
       ['POST', '/api/alerts', { symbol: 'AAPL', type: 'price_above', value: 1 }],
       ['POST', '/api/alerts/check'],
@@ -238,7 +245,10 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
     assert.equal(stored.sessions[0].tokenHash.includes(token), false);
     assert.equal(stored.sessions[0].expiresAt - stored.sessions[0].lastSeenAt, auth.SESSION_TTL_MS);
     assert.equal(fs.readFileSync(state.getStateFilePath(), 'utf8').includes(token), false);
-    assert.deepEqual(stored.userStates[stored.users[0].id].watchlist, state.DEFAULT_SYMBOLS);
+    assert.equal(stored.userStates[stored.users[0].id].watchlists.length, 1);
+    assert.equal(stored.userStates[stored.users[0].id].watchlists[0].name, 'My Watchlist');
+    assert.deepEqual(stored.userStates[stored.users[0].id].watchlists[0].symbols, state.DEFAULT_SYMBOLS);
+    assert.equal('watchlist' in stored.userStates[stored.users[0].id], false);
 
     const session = await request('GET', '/api/auth/session', { cookie: aliceCookie });
     assert.equal(session.status, 200);
@@ -326,6 +336,15 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
       body: { email: 'not-limited@example.com', password: 'Valid-pass-123' },
     });
     assert.equal(otherEmail.status, 201);
+
+    // A second cap per IP address limits total attempts even when emails change.
+    const ipRequest = { ip: '203.0.113.50', socket: {} };
+    for (let i = 0; i < 100; i += 1) {
+      assert.equal(auth.checkAuthRateLimit(ipRequest, `person${i}@example.com`).allowed, true);
+    }
+    const ipBlocked = auth.checkAuthRateLimit(ipRequest, 'new-person@example.com');
+    assert.equal(ipBlocked.allowed, false);
+    assert.ok(ipBlocked.retryAfterSeconds > 0);
   });
 
   await t.test('second account gets default data and a Secure cookie over HTTPS', async () => {
@@ -412,6 +431,29 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
     const aliceAfterBob = await request('GET', '/api/alerts', { cookie: aliceCookie });
     assert.equal(aliceAfterBob.data.alerts.length, 1);
     assert.equal(aliceAfterBob.data.alerts[0].active, true);
+
+    // The manual alert check route only checks the signed-in user's alerts.
+    for (let i = 0; i < 100 && alerts.getAlertCheckMeta().running; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const bobCheck = await request('POST', '/api/alerts/check', { cookie: bobCookie, body: {} });
+    assert.equal(bobCheck.status, 200);
+    assert.equal(bobCheck.data.checked, 0);
+    assert.equal(bobCheck.data.triggered.length, 0);
+    const aliceCheck = await request('POST', '/api/alerts/check', { cookie: aliceCookie, body: {} });
+    assert.equal(aliceCheck.status, 200);
+    assert.equal(aliceCheck.data.checked, 1);
+    assert.equal(aliceCheck.data.triggered.length, 0);
+    const aliceAfterCheck = await request('GET', '/api/alerts', { cookie: aliceCookie });
+    assert.equal(aliceAfterCheck.data.alerts[0].active, true);
+
+    // The watchlist flag on stock details uses the signed-in user's watchlist.
+    const aliceOverview = await request('GET', '/api/stocks/AMD/overview', { cookie: aliceCookie });
+    assert.equal(aliceOverview.status, 200);
+    assert.equal(aliceOverview.data.inWatchlist, true);
+    const bobOverview = await request('GET', '/api/stocks/AMD/overview', { cookie: bobCookie });
+    assert.equal(bobOverview.status, 200);
+    assert.equal(bobOverview.data.inWatchlist, false);
   });
 
   await t.test('push subscriptions and test push use only the signed-in user', async () => {
@@ -440,6 +482,18 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
     assert.equal(bobDeleteAlice.status, 200);
     assert.equal(bobDeleteAlice.data.removed, false);
     assert.equal(bobDeleteAlice.data.deviceCount, 0);
+
+    // Bob cannot claim or remove Alice's endpoint.
+    const bobClaimAlice = await request('POST', '/api/push/subscribe', {
+      cookie: bobCookie,
+      body: { subscription: { endpoint: aliceEndpoint, expirationTime: null, keys: browserKeys() } },
+    });
+    assert.equal(bobClaimAlice.status, 409);
+    assert.match(bobClaimAlice.data.error, /another account/i);
+    const aliceAfterClaim = await request('GET', '/api/push/config', { cookie: aliceCookie });
+    assert.equal(aliceAfterClaim.data.deviceCount, 1);
+    const bobAfterClaim = await request('GET', '/api/push/config', { cookie: bobCookie });
+    assert.equal(bobAfterClaim.data.deviceCount, 0);
 
     const aliceConfig = await request('GET', '/api/push/config', { cookie: aliceCookie });
     assert.equal(aliceConfig.data.deviceCount, 1);
@@ -494,6 +548,37 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
     assert.ok(updated.expiresAt > Date.now() + 29 * 24 * 60 * 60 * 1000);
     assert.ok(updated.lastSeenAt > Date.now() - 60 * 1000);
     assert.equal(updated.tokenHash, oldHash);
+  });
+
+  await t.test('expired sessions are rejected, cleared, and pruned on the next write', async () => {
+    const login = await request('POST', '/api/auth/login', {
+      body: { email: 'alice@example.com', password: 'Alice-pass-123' },
+    });
+    assert.equal(login.status, 200);
+    const expiryCookie = parseCookie(login.setCookies);
+    const tokenHash = hashToken(tokenFromCookie(expiryCookie));
+    const now = Date.now();
+    const stored = readStateFile();
+    const session = stored.sessions.find((item) => item.tokenHash === tokenHash);
+    assert.ok(session);
+    session.expiresAt = now - 1000;
+    session.lastSeenAt = now - 2000;
+    fs.writeFileSync(state.getStateFilePath(), JSON.stringify(stored, null, 2), 'utf8');
+    const bumped = new Date(now + 6000);
+    fs.utimesSync(state.getStateFilePath(), bumped, bumped);
+
+    const expired = await request('GET', '/api/watchlist', { cookie: expiryCookie });
+    assert.equal(expired.status, 401);
+    assert.equal(expired.data.error, 'Sign in to continue.');
+    assert.match(expired.setCookies[0], /mp_session=;.*Max-Age=0/i);
+    const sessionRes = await request('GET', '/api/auth/session', { cookie: expiryCookie });
+    assert.equal(sessionRes.status, 200);
+    assert.equal(sessionRes.data.user, null);
+
+    // Any later state write prunes the expired row from disk.
+    await request('POST', '/api/notifications/read', { cookie: aliceCookie, body: {} });
+    const after = readStateFile();
+    assert.equal(after.sessions.some((item) => item.tokenHash === tokenHash), false);
   });
 
   await t.test('sign out revokes the server-side session and clears the cookie', async () => {

@@ -11,11 +11,13 @@ import {
 
 const scryptAsync = promisify(crypto.scrypt);
 
-export const SESSION_COOKIE_NAME = 'mp_session';
+const SESSION_COOKIE_NAME = 'mp_session';
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-export const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
-export const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-export const RATE_LIMIT_MAX_ATTEMPTS = 10;
+const SESSION_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+const RATE_LIMIT_MAX_ATTEMPTS = 10;
+const RATE_LIMIT_MAX_PER_IP = 100;
+const MAX_RATE_BUCKETS = 5000;
 
 const SCRYPT_N = 32768;
 const SCRYPT_R = 8;
@@ -36,19 +38,19 @@ export function normalizeEmail(value) {
   return typeof value === 'string' ? value.trim().toLowerCase() : '';
 }
 
-export function validateEmail(email) {
+function validateEmail(email) {
   if (!email) return 'Enter your email address.';
   if (email.length > 254 || !EMAIL_PATTERN.test(email)) return 'Enter a valid email address.';
   return null;
 }
 
-export function validateNewPassword(password) {
+function validateNewPassword(password) {
   if (typeof password !== 'string' || password.length < 8) return 'Password must be at least 8 characters.';
   if (password.length > 200) return 'Password must be 200 characters or less.';
   return null;
 }
 
-export async function hashPassword(password) {
+async function hashPassword(password) {
   const salt = crypto.randomBytes(16);
   const derived = await scryptAsync(String(password), salt, SCRYPT_KEY_LENGTH, {
     N: SCRYPT_N,
@@ -59,7 +61,7 @@ export async function hashPassword(password) {
   return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64url')}$${derived.toString('base64url')}`;
 }
 
-export async function verifyPassword(password, storedHash) {
+async function verifyPassword(password, storedHash) {
   const parts = typeof storedHash === 'string' ? storedHash.split('$') : [];
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const N = Number(parts[1]);
@@ -196,7 +198,7 @@ export function clearSessionCookie(req, res) {
   );
 }
 
-export function getSessionToken(req) {
+function getSessionToken(req) {
   const cookies = parseCookies(req.headers.cookie);
   const value = cookies[SESSION_COOKIE_NAME];
   return typeof value === 'string' && value ? value : '';
@@ -243,35 +245,47 @@ export function requireAuth(req, res, next) {
 
 const rateBuckets = new Map();
 
-function rateLimitKey(req, email) {
-  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
-  return `${ip}|${email || '(blank)'}`;
+function readBucket(key, cutoff) {
+  const recent = (rateBuckets.get(key) || []).filter((time) => time > cutoff);
+  rateBuckets.delete(key);
+  if (recent.length) rateBuckets.set(key, recent);
+  return recent;
+}
+
+function limitResult(recent, limit, now) {
+  if (recent.length < limit) return null;
+  const retryAfterMs = Math.max(1000, recent[0] + RATE_LIMIT_WINDOW_MS - now);
+  return { allowed: false, retryAfterSeconds: Math.ceil(retryAfterMs / 1000) };
 }
 
 /**
- * Records an attempt for this IP and email. Returns { allowed: false, retryAfterSeconds } after 10 tries in 15 minutes.
+ * Records an attempt. Allows 10 tries per 15 minutes for each IP + email pair,
+ * and 100 tries per 15 minutes for each IP address. The bucket map is bounded.
  */
 export function checkAuthRateLimit(req, rawEmail) {
   const email = normalizeEmail(rawEmail);
-  const key = rateLimitKey(req, email);
+  const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+  const emailKey = `${ip}|${email || '(blank)'}`;
+  const ipKey = `ip|${ip}`;
   const now = Date.now();
   const cutoff = now - RATE_LIMIT_WINDOW_MS;
-  const recent = (rateBuckets.get(key) || []).filter((time) => time > cutoff);
-  if (recent.length >= RATE_LIMIT_MAX_ATTEMPTS) {
-    rateBuckets.set(key, recent);
-    const retryAfterMs = Math.max(1000, recent[0] + RATE_LIMIT_WINDOW_MS - now);
-    return { allowed: false, retryAfterSeconds: Math.ceil(retryAfterMs / 1000) };
-  }
-  recent.push(now);
-  rateBuckets.set(key, recent);
-  if (rateBuckets.size > 1000) {
-    for (const [bucketKey, times] of rateBuckets) {
-      if (!times.some((time) => time > cutoff)) rateBuckets.delete(bucketKey);
-    }
+  const emailRecent = readBucket(emailKey, cutoff);
+  const ipRecent = readBucket(ipKey, cutoff);
+
+  const emailBlocked = limitResult(emailRecent, RATE_LIMIT_MAX_ATTEMPTS, now);
+  if (emailBlocked) return emailBlocked;
+  const ipBlocked = limitResult(ipRecent, RATE_LIMIT_MAX_PER_IP, now);
+  if (ipBlocked) return ipBlocked;
+
+  emailRecent.push(now);
+  ipRecent.push(now);
+  rateBuckets.set(emailKey, emailRecent);
+  rateBuckets.set(ipKey, ipRecent);
+
+  while (rateBuckets.size > MAX_RATE_BUCKETS) {
+    const oldest = rateBuckets.keys().next().value;
+    if (oldest === undefined) break;
+    rateBuckets.delete(oldest);
   }
   return { allowed: true };
-}
-
-export function __resetRateLimitForTests() {
-  rateBuckets.clear();
 }

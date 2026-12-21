@@ -6,7 +6,7 @@ import { useAlerts } from '../AlertsContext';
 import { ALERT_TYPE_OPTIONS, alertTypeOption, fmtPrice } from '../format';
 import { useBodyLock, useEscape } from '../hooks';
 import { toast } from '../toast';
-import type { AlertType, WatchlistResponse } from '../types';
+import type { AlertType, WatchlistResponse, WatchlistsResponse } from '../types';
 
 interface AlertModalProps {
   open: boolean;
@@ -78,15 +78,38 @@ export function AlertModal({ open, onClose, symbols, initialSymbol, lockSymbol =
     }
 
     setLoadingOptions(true);
-    apiGet<WatchlistResponse>('/api/watchlist')
-      .then((data) => {
+    const loadWatchlistOptions = async () => {
+      const { watchlists } = await apiGet<WatchlistsResponse>('/api/watchlists');
+      const lists = watchlists?.length ? watchlists : [{ id: '', name: '', symbols: [] }];
+      // Alerts are account-wide, so offer tickers from every watchlist, in list order.
+      const responses = await Promise.all(
+        lists.map((list) =>
+          list.id
+            ? apiGet<WatchlistResponse>(`/api/watchlist?watchlistId=${encodeURIComponent(list.id)}`)
+            : apiGet<WatchlistResponse>('/api/watchlist')
+        )
+      );
+      const list: string[] = [];
+      const seen = new Set<string>();
+      const map: Record<string, number> = {};
+      for (const data of responses) {
+        for (const item of data.symbols || []) {
+          const clean = String(item).toUpperCase();
+          if (!seen.has(clean)) {
+            seen.add(clean);
+            list.push(clean);
+          }
+        }
+        for (const quote of data.quotes || []) {
+          map[quote.symbol.toUpperCase()] = quote.price;
+        }
+      }
+      return { list, map };
+    };
+    loadWatchlistOptions()
+      .then(({ list, map }) => {
         if (cancelled) return;
-        const list = data.symbols || [];
         setOptions(list);
-        const map: Record<string, number> = {};
-        data.quotes.forEach((quote) => {
-          map[quote.symbol] = quote.price;
-        });
         setPriceMap(map);
         const first =
           preferredSymbol && list.includes(preferredSymbol.toUpperCase())
@@ -184,11 +207,11 @@ export function AlertModal({ open, onClose, symbols, initialSymbol, lockSymbol =
         {loadingOptions ? (
           <div className="modal-loading">
             <Loader2 size={20} className="spin" />
-            <span>Loading your watchlist…</span>
+            <span>Loading your watchlists…</span>
           </div>
         ) : options.length === 0 && !error ? (
           <div className="modal-empty">
-            <p>Your watchlist is empty. Add a ticker first, then create an alert.</p>
+            <p>Your watchlists are empty. Add a ticker first, then create an alert.</p>
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Close
             </button>

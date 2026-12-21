@@ -128,6 +128,7 @@ export default function AuthScreen() {
                 autoCorrect="off"
                 spellCheck={false}
                 placeholder="you@example.com"
+                maxLength={254}
                 value={email}
                 onChange={(event) => {
                   setEmail(event.target.value);
@@ -147,6 +148,7 @@ export default function AuthScreen() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete={isSignup ? 'new-password' : 'current-password'}
                   placeholder={isSignup ? 'At least 8 characters' : 'Your password'}
+                  maxLength={200}
                   value={password}
                   onChange={(event) => {
                     setPassword(event.target.value);

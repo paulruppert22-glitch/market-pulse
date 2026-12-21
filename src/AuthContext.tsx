@@ -25,6 +25,23 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// A shared browser must not keep getting the old account's notifications after sign out.
+async function detachBrowserPush() {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const registration = await navigator.serviceWorker.getRegistration();
+    const pushManager = registration?.pushManager;
+    const subscription = pushManager ? await pushManager.getSubscription() : null;
+    if (!subscription) return;
+    await apiSend<{ removed: boolean; deviceCount: number }>('/api/push/subscribe', 'DELETE', {
+      endpoint: subscription.endpoint,
+    }).catch(() => null);
+    await subscription.unsubscribe().catch(() => false);
+  } catch (err) {
+    console.warn('[push] Could not detach this device before sign out:', err);
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,11 +78,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    try {
-      await apiSend<{ ok: boolean }>('/api/auth/logout', 'POST', {});
-    } finally {
-      setUser(null);
-    }
+    await detachBrowserPush();
+    await apiSend<{ ok: boolean }>('/api/auth/logout', 'POST', {});
+    setUser(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(

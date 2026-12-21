@@ -57,7 +57,7 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
 
   function setUserAlert(id, alert) {
     state.mutateState(id, (draft) => {
-      draft.watchlist = ['AAPL'];
+      draft.watchlists[0].symbols = ['AAPL'];
       draft.notifications = [];
       draft.alerts = alert ? [alert] : [];
     });

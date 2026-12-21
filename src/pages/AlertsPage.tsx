@@ -663,15 +663,15 @@ export default function AlertsPage() {
             <Info size={17} aria-hidden="true" />
             <p>
               <strong>How checks work.</strong> The server checks active rules every {intervalSeconds} seconds while it is
-              running, even with no browser open. When a rule fires, it is saved here and sent to every device registered
-              for web push. Price and percent alerts fire once and can be re-armed. Signal-change alerts stay active and
+              running, even with no browser open. When a rule fires, it is saved here and sent to every push device on
+              your account. Price and percent alerts fire once and can be re-armed. Signal-change alerts stay active and
               fire again each time the signal changes. A one-shot command-line check is also available with{' '}
               <code>npm run check-alerts</code>.
             </p>
           </div>
 
           <p className="page-footnote">
-            Alerts, push subscriptions, and the watchlist are stored on this Market Pulse server. Market data comes from
+            Your watchlist, alerts, and push subscriptions are saved to your account on this Market Pulse server. Market data comes from
             Yahoo Finance, with CNBC as a backup. Web push delivers notifications through your browser's push service
             (Apple on iPhone). Alerts are for information only and are not financial advice.
           </p>

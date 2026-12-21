@@ -3,9 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   Loader2,
   Minus,
+  MoreHorizontal,
+  Pencil,
   Plus,
   RefreshCw,
   Star,
+  Trash2,
   TrendingDown,
   TrendingUp,
   WifiOff,
@@ -14,9 +17,11 @@ import { apiGet, apiSend, errorMessage } from '../api';
 import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { AddTickerSheet } from '../components/AddTickerSheet';
 import { Sparkline } from '../components/Sparkline';
+import { DeleteWatchlistModal, WatchlistNameModal } from '../components/WatchlistDialogs';
 import { fmtClock, fmtNumber, fmtPercent, fmtPrice, toneClass } from '../format';
 import { toast } from '../toast';
-import type { WatchlistResponse } from '../types';
+import { useWatchlists } from '../WatchlistContext';
+import type { WatchlistItem, WatchlistResponse } from '../types';
 
 function marketPillClass(state: string | undefined): string {
   if (!state) return 'is-loading';
@@ -26,6 +31,20 @@ function marketPillClass(state: string | undefined): string {
 }
 
 export default function WatchlistPage() {
+  const {
+    watchlists,
+    selectedId,
+    selected,
+    loading: listsLoading,
+    error: listsError,
+    selectWatchlist,
+    refreshWatchlists,
+    syncWatchlists,
+    createWatchlist,
+    renameWatchlist,
+    deleteWatchlist,
+  } = useWatchlists();
+
   const [data, setData] = useState<WatchlistResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,54 +53,105 @@ export default function WatchlistPage() {
   const [editMode, setEditMode] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const dataRef = useRef<WatchlistResponse | null>(null);
-  const inFlightRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const load = useCallback(async (mode: 'initial' | 'refresh' | 'poll' = 'poll') => {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    if (mode === 'initial') setLoading(true);
-    if (mode === 'refresh') setRefreshing(true);
-    try {
-      const next = await apiGet<WatchlistResponse>('/api/watchlist');
-      dataRef.current = next;
-      setData(next);
-      setError(null);
-      setLiveError(next.quotes.length === 0 && next.failed.length > 0 ? 'Market data is temporarily unavailable. Retrying…' : null);
-    } catch (err) {
-      const message = errorMessage(err);
-      if (!dataRef.current) setError(message);
-      else setLiveError(message);
-    } finally {
-      inFlightRef.current = false;
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (targetId: string, mode: 'initial' | 'refresh' | 'poll' = 'poll') => {
+      const seq = ++requestSeqRef.current;
+      if (mode === 'initial') setLoading(true);
+      if (mode === 'refresh') setRefreshing(true);
+      try {
+        const next = await apiGet<WatchlistResponse>(
+          `/api/watchlist?watchlistId=${encodeURIComponent(targetId)}`
+        );
+        if (seq !== requestSeqRef.current) return;
+        dataRef.current = next;
+        setData(next);
+        setError(null);
+        setLiveError(
+          next.quotes.length === 0 && next.failed.length > 0
+            ? 'Market data is temporarily unavailable. Retrying…'
+            : null
+        );
+        if (next.watchlists) syncWatchlists(next.watchlists);
+      } catch (err) {
+        if (seq !== requestSeqRef.current) return;
+        const message = errorMessage(err);
+        if (!dataRef.current) setError(message);
+        else setLiveError(message);
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [syncWatchlists]
+  );
 
   useEffect(() => {
-    void load('initial');
+    if (!selectedId) return undefined;
+    dataRef.current = null;
+    setData(null);
+    setError(null);
+    setLiveError(null);
+    setLoading(true);
+    setRefreshing(false);
+    setEditMode(false);
+    setAddOpen(false);
+    setMenuOpen(false);
+    setRenameOpen(false);
+    setDeleteOpen(false);
+
+    void load(selectedId, 'initial');
     const timer = window.setInterval(() => {
-      if (!document.hidden) void load('poll');
+      if (!document.hidden) void load(selectedId, 'poll');
     }, 5000);
     const onVisible = () => {
-      if (!document.hidden) void load('poll');
+      if (!document.hidden) void load(selectedId, 'poll');
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [load]);
+  }, [selectedId, load]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
 
   const handleRemove = async (symbol: string) => {
-    if (removing) return;
+    if (removing || !selectedId) return;
+    const targetId = selectedId;
     setRemoving(symbol);
     try {
-      await apiSend<{ removed: boolean }>(`/api/watchlist/${encodeURIComponent(symbol)}`, 'DELETE');
+      const response = await apiSend<{ removed: boolean; watchlists: WatchlistItem[] }>(
+        `/api/watchlists/${encodeURIComponent(targetId)}/symbols/${encodeURIComponent(symbol)}`,
+        'DELETE'
+      );
+      if (response.watchlists) syncWatchlists(response.watchlists);
       setData((previous) => {
-        if (!previous) return previous;
+        if (!previous || previous.watchlist?.id !== targetId) return previous;
         const next: WatchlistResponse = {
           ...previous,
           symbols: previous.symbols.filter((item) => item !== symbol),
@@ -91,8 +161,8 @@ export default function WatchlistPage() {
         dataRef.current = next;
         return next;
       });
-      toast(`${symbol} removed from watchlist`, 'info');
-      void load('poll');
+      toast(`${symbol} removed from ${selected?.name || 'watchlist'}`, 'info');
+      void load(targetId, 'poll');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -100,9 +170,12 @@ export default function WatchlistPage() {
     }
   };
 
-  const state = data?.marketState;
-  const symbols = data?.symbols || [];
-  const quoteMap = new Map((data?.quotes || []).map((quote) => [quote.symbol, quote]));
+  const currentData = data && selectedId && data.watchlist?.id === selectedId ? data : null;
+  const state = currentData?.marketState;
+  const symbols = currentData?.symbols || [];
+  const quoteMap = new Map((currentData?.quotes || []).map((quote) => [quote.symbol, quote]));
+  const showSkeleton = (loading || listsLoading) && !currentData;
+  const pageError = listsError && !selectedId ? listsError : error;
 
   return (
     <div className="page watchlist-page">
@@ -133,13 +206,96 @@ export default function WatchlistPage() {
               {editMode ? 'Done' : 'Edit'}
             </button>
           )}
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddOpen(true)}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => setAddOpen(true)}
+            disabled={!selectedId}
+          >
             <Plus size={16} strokeWidth={2.4} /> Add
           </button>
         </div>
       </section>
 
-      {loading && !data ? (
+      {watchlists.length > 0 && (
+        <div className="watchlist-switcher">
+          <div className="watchlist-chips" role="tablist" aria-label="Switch watchlist">
+            {watchlists.map((list) => {
+              const active = list.id === selectedId;
+              return (
+                <button
+                  key={list.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`list-chip ${active ? 'active' : ''}`}
+                  onClick={() => selectWatchlist(list.id)}
+                  title={list.name}
+                >
+                  <span className="list-chip-name">{list.name}</span>
+                  <span className="list-chip-count">{list.symbols.length}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="watchlist-tools" ref={menuRef}>
+            <button
+              type="button"
+              className="icon-btn list-tool-btn"
+              onClick={() => {
+                setMenuOpen(false);
+                setCreateOpen(true);
+              }}
+              aria-label="New watchlist"
+              title="New watchlist"
+            >
+              <Plus size={18} strokeWidth={2.2} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn list-tool-btn ${menuOpen ? 'is-active' : ''}`}
+              onClick={() => setMenuOpen((value) => !value)}
+              aria-label={`Options for ${selected?.name || 'current watchlist'}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              disabled={!selected}
+              title="Rename or delete current list"
+            >
+              <MoreHorizontal size={19} />
+            </button>
+            {menuOpen && selected && (
+              <div className="watchlist-menu" role="menu" aria-label={`Options for ${selected.name}`}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="watchlist-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRenameOpen(true);
+                  }}
+                >
+                  <Pencil size={15} /> Rename
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="watchlist-menu-item danger"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setDeleteOpen(true);
+                  }}
+                  disabled={watchlists.length <= 1}
+                >
+                  <Trash2 size={15} /> Delete
+                </button>
+                {watchlists.length <= 1 && <p className="watchlist-menu-note">Keep at least one list.</p>}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {showSkeleton ? (
         <>
           <div className="index-strip">
             {[0, 1, 2].map((item) => (
@@ -169,40 +325,43 @@ export default function WatchlistPage() {
             ))}
           </div>
         </>
-      ) : error && !data ? (
+      ) : pageError && !currentData ? (
         <div className="state-card error-card">
           <div className="state-icon">
             <WifiOff size={24} />
           </div>
           <h2>Market data is not loading</h2>
-          <p>{error}</p>
+          <p>{pageError}</p>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => {
               setError(null);
               setLoading(true);
-              void load('initial');
+              void refreshWatchlists().then((lists) => {
+                const id = selectedId || lists?.[0]?.id;
+                if (id) void load(id, 'initial');
+              });
             }}
           >
             <RefreshCw size={16} /> Try again
           </button>
         </div>
-      ) : data ? (
+      ) : currentData ? (
         <>
           {liveError && (
             <div className="status-banner warning" role="status">
               <WifiOff size={15} />
               <span>Live updates paused. {liveError}</span>
-              <button type="button" className="text-btn" onClick={() => void load('refresh')}>
+              <button type="button" className="text-btn" onClick={() => selectedId && void load(selectedId, 'refresh')}>
                 Retry
               </button>
             </div>
           )}
 
-          {data.indices.length > 0 && (
+          {currentData.indices.length > 0 && (
             <div className="index-strip" aria-label="Market indices">
-              {data.indices.map((index) => {
+              {currentData.indices.map((index) => {
                 const tone = toneClass(index.changePercent);
                 return (
                   <div className="index-card" key={index.symbol}>
@@ -225,11 +384,11 @@ export default function WatchlistPage() {
               <span className="count-pill">{symbols.length}</span>
             </div>
             <div className="list-status">
-              <span className="updated-text">Updated {fmtClock(data.updatedAt)}</span>
+              <span className="updated-text">Updated {fmtClock(currentData.updatedAt)}</span>
               <button
                 type="button"
                 className="icon-btn subtle"
-                onClick={() => void load('refresh')}
+                onClick={() => selectedId && void load(selectedId, 'refresh')}
                 aria-label="Refresh quotes now"
                 disabled={refreshing}
               >
@@ -243,9 +402,9 @@ export default function WatchlistPage() {
               <div className="state-icon accent">
                 <Star size={24} />
               </div>
-              <h2>Your watchlist is empty</h2>
-              <p>Add stocks, ETFs, indices, or crypto to track live prices and analysis.</p>
-              <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)}>
+              <h2>This watchlist is empty</h2>
+              <p>Add stocks, ETFs, indices, or crypto to {selected?.name || 'this watchlist'} to track live prices and analysis.</p>
+              <button type="button" className="btn btn-primary" onClick={() => setAddOpen(true)} disabled={!selectedId}>
                 <Plus size={16} /> Add your first ticker
               </button>
             </div>
@@ -262,7 +421,7 @@ export default function WatchlistPage() {
                           <span className="stock-symbol">{symbol}</span>
                           <span className="stock-name">Price unavailable right now</span>
                         </div>
-                        <button type="button" className="text-btn" onClick={() => void load('refresh')}>
+                        <button type="button" className="text-btn" onClick={() => selectedId && void load(selectedId, 'refresh')}>
                           Retry
                         </button>
                       </div>
@@ -277,7 +436,7 @@ export default function WatchlistPage() {
                           className="remove-btn"
                           onClick={() => void handleRemove(quote.symbol)}
                           disabled={removing === quote.symbol}
-                          aria-label={`Remove ${quote.symbol} from watchlist`}
+                          aria-label={`Remove ${quote.symbol} from ${selected?.name || 'watchlist'}`}
                         >
                           {removing === quote.symbol ? <Loader2 size={16} className="spin" /> : <Minus size={16} strokeWidth={2.6} />}
                         </button>
@@ -332,11 +491,50 @@ export default function WatchlistPage() {
         open={addOpen}
         onClose={() => setAddOpen(false)}
         existingSymbols={symbols}
+        watchlistId={selectedId}
+        watchlistName={selected?.name}
         onAdded={() => {
           setEditMode(false);
-          void load('poll');
+          if (selectedId) void load(selectedId, 'poll');
         }}
       />
+
+      <WatchlistNameModal
+        open={createOpen}
+        mode="create"
+        onClose={() => setCreateOpen(false)}
+        onSubmit={async (name) => {
+          await createWatchlist(name);
+          toast(`Created "${name}"`, 'success');
+        }}
+      />
+
+      {selected && (
+        <WatchlistNameModal
+          open={renameOpen}
+          mode="rename"
+          initialName={selected.name}
+          onClose={() => setRenameOpen(false)}
+          onSubmit={async (name) => {
+            await renameWatchlist(selected.id, name);
+            toast(`Renamed to "${name}"`, 'success');
+          }}
+        />
+      )}
+
+      {selected && (
+        <DeleteWatchlistModal
+          open={deleteOpen}
+          name={selected.name}
+          tickerCount={selected.symbols.length}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={async () => {
+            const deletedName = selected.name;
+            await deleteWatchlist(selected.id);
+            toast(`Deleted "${deletedName}"`, 'info');
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AlertsProvider } from './AlertsContext';
 import { AuthProvider, useAuth } from './AuthContext';
+import { WatchlistProvider } from './WatchlistContext';
 import { BottomNav } from './components/BottomNav';
 import AccountPage from './pages/AccountPage';
 import AlertsPage from './pages/AlertsPage';
@@ -22,25 +23,27 @@ function ScrollToTop() {
 
 function SignedInApp({ userId }: { userId: string }) {
   return (
-    <AlertsProvider key={userId}>
-      <ScrollToTop />
-      <div className="app-shell">
-        <div className="ambient" aria-hidden="true" />
-        <main className="app-main">
-          <Routes>
-            <Route path="/" element={<WatchlistPage />} />
-            <Route path="/stock/:symbol" element={<StockPage />} />
-            <Route path="/news" element={<NewsPage />} />
-            <Route path="/alerts" element={<AlertsPage />} />
-            <Route path="/analysis" element={<AnalysisPage />} />
-            <Route path="/account" element={<AccountPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </main>
-        <BottomNav />
-        <ToastHost />
-      </div>
-    </AlertsProvider>
+    <WatchlistProvider key={userId}>
+      <AlertsProvider>
+        <ScrollToTop />
+        <div className="app-shell">
+          <div className="ambient" aria-hidden="true" />
+          <main className="app-main">
+            <Routes>
+              <Route path="/" element={<WatchlistPage />} />
+              <Route path="/stock/:symbol" element={<StockPage />} />
+              <Route path="/news" element={<NewsPage />} />
+              <Route path="/alerts" element={<AlertsPage />} />
+              <Route path="/analysis" element={<AnalysisPage />} />
+              <Route path="/account" element={<AccountPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </main>
+          <BottomNav />
+          <ToastHost />
+        </div>
+      </AlertsProvider>
+    </WatchlistProvider>
   );
 }
 

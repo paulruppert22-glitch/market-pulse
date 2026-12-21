@@ -45,7 +45,22 @@ export interface IndexQuote {
   marketState: string;
 }
 
+export interface WatchlistItem {
+  id: string;
+  name: string;
+  symbols: string[];
+}
+
+export interface WatchlistsResponse {
+  watchlists: WatchlistItem[];
+  maxWatchlists: number;
+  maxSymbols: number;
+  maxNameLength: number;
+}
+
 export interface WatchlistResponse {
+  watchlist: WatchlistItem;
+  watchlists: WatchlistItem[];
   symbols: string[];
   quotes: Quote[];
   failed: { symbol: string; error: string }[];

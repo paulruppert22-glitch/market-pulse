@@ -4085,3 +4085,258 @@ h1 {
     font-size: 10.5px;
   }
 }
+
+/* ---------- Named watchlists ---------- */
+
+.watchlist-switcher {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 14px;
+}
+
+.watchlist-chips {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 2px 2px 7px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.watchlist-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.list-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  max-width: 172px;
+  height: 36px;
+  padding: 0 8px 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(15, 23, 38, 0.72);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.list-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.list-chip.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px rgba(91, 216, 255, 0.06);
+}
+
+.list-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.13);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.list-chip.active .list-chip-count {
+  background: rgba(91, 216, 255, 0.16);
+  color: var(--accent);
+}
+
+.watchlist-tools {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 5px;
+}
+
+.list-tool-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: rgba(15, 23, 38, 0.72);
+}
+
+.list-tool-btn.is-active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.watchlist-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  min-width: 186px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: rgba(13, 21, 35, 0.98);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: fade-in 0.14s ease both;
+}
+
+.watchlist-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.watchlist-menu-item:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text);
+}
+
+.watchlist-menu-item.danger {
+  color: var(--down);
+}
+
+.watchlist-menu-item.danger:hover:not(:disabled) {
+  background: var(--down-soft);
+  color: var(--down);
+}
+
+.watchlist-menu-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.watchlist-menu-note {
+  margin: 2px 8px 4px;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.add-sheet-target {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.add-sheet-target strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.dialog-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dialog-actions .btn {
+  flex: 1;
+  min-height: 44px;
+}
+
+.btn-danger {
+  background: linear-gradient(135deg, #ff7a8d, #ef4d65);
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(255, 93, 115, 0.18);
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.confirm-copy {
+  margin: 0 0 16px;
+  color: var(--text-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.confirm-copy strong {
+  color: var(--text);
+}
+
+/* ---------- Chart hover price ---------- */
+
+.chart-canvas {
+  touch-action: none;
+}
+
+.price-chart-svg {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.detail-asof {
+  flex-wrap: wrap;
+}
+
+.detail-asof.is-chart-point {
+  color: var(--accent);
+}
+
+.chart-point-dot {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(91, 216, 255, 0.12);
+}
+
+.add-list-name {
+  display: inline-block;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}

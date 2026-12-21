@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useId, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { fmtChartTick, fmtChartTooltip, fmtPrice } from '../format';
 import type { ChartPoint } from '../types';
 
@@ -8,15 +8,21 @@ interface PriceChartProps {
   previousClose?: number;
   positive: boolean;
   currency?: string;
+  hoverIndex: number | null;
+  onHoverIndexChange: (index: number | null) => void;
 }
 
-export function PriceChart({ points, range, previousClose, positive, currency = 'USD' }: PriceChartProps) {
+export function PriceChart({
+  points,
+  range,
+  previousClose,
+  positive,
+  currency = 'USD',
+  hoverIndex,
+  onHoverIndexChange,
+}: PriceChartProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-
-  useEffect(() => {
-    setHoverIndex(null);
-  }, [points, range]);
+  const activePointerRef = useRef<number | null>(null);
 
   const model = useMemo(() => {
     const n = points.length;
@@ -61,19 +67,71 @@ export function PriceChart({ points, range, previousClose, positive, currency = 
     return <div className="chart-empty">Chart data is not available for this range.</div>;
   }
 
-  const { W, H, coords, linePath, areaPath, previousY, yFor } = model;
+  const { W, H, coords, linePath, areaPath, previousY } = model;
   const n = points.length;
   const color = positive ? 'var(--up)' : 'var(--down)';
+
+  const clearHover = () => onHoverIndexChange(null);
 
   const pickIndex = (event: ReactPointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
     const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-    setHoverIndex(Math.round(fraction * (n - 1)));
+    onHoverIndexChange(Math.round(fraction * (n - 1)));
   };
 
-  const hoverPoint = hoverIndex != null ? points[hoverIndex] : null;
-  const hoverCoord = hoverIndex != null ? coords[hoverIndex] : null;
+  const handlePointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType !== 'mouse') {
+      event.preventDefault();
+      activePointerRef.current = event.pointerId;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture can fail if the pointer is already gone. Drag still works inside the chart.
+      }
+    }
+    pickIndex(event);
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse') {
+      pickIndex(event);
+      return;
+    }
+    if (activePointerRef.current !== event.pointerId) return;
+    pickIndex(event);
+  };
+
+  const endTouchDrag = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse' || activePointerRef.current !== event.pointerId) return;
+    activePointerRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // The browser may have released the pointer already.
+    }
+    clearHover();
+  };
+
+  const handlePointerLeave = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === 'mouse') clearHover();
+  };
+
+  const handlePointerCancel = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (event.pointerType !== 'mouse' && activePointerRef.current !== event.pointerId) return;
+    if (activePointerRef.current === event.pointerId) activePointerRef.current = null;
+    clearHover();
+  };
+
+  const handleLostPointerCapture = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (activePointerRef.current !== event.pointerId) return;
+    activePointerRef.current = null;
+    clearHover();
+  };
+
+  const safeHoverIndex = hoverIndex != null ? Math.max(0, Math.min(n - 1, hoverIndex)) : null;
+  const hoverPoint = safeHoverIndex != null ? points[safeHoverIndex] : null;
+  const hoverCoord = safeHoverIndex != null ? coords[safeHoverIndex] : null;
   const hoverXPct = hoverCoord ? (hoverCoord[0] / W) * 100 : 0;
   const hoverYPct = hoverCoord ? (hoverCoord[1] / H) * 100 : 0;
 
@@ -81,57 +139,59 @@ export function PriceChart({ points, range, previousClose, positive, currency = 
     <div className="chart-wrap">
       <div className="chart-canvas">
         <svg
-        className="price-chart-svg"
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={`Price chart for ${range} range`}
-        onPointerMove={pickIndex}
-        onPointerDown={pickIndex}
-        onPointerLeave={() => setHoverIndex(null)}
-        onPointerCancel={() => setHoverIndex(null)}
-      >
-        <defs>
-          <linearGradient id={`chart-fill-${uid}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.24" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.01" />
-          </linearGradient>
-        </defs>
-        {[0.25, 0.5, 0.75].map((fraction) => (
-          <line
-            key={fraction}
-            x1="0"
-            x2={W}
-            y1={H * fraction}
-            y2={H * fraction}
-            stroke="rgba(148, 163, 184, 0.11)"
-            strokeWidth="1"
-            strokeDasharray="3 6"
+          className="price-chart-svg"
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`Price chart for ${range} range`}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={endTouchDrag}
+          onPointerCancel={handlePointerCancel}
+          onPointerLeave={handlePointerLeave}
+          onLostPointerCapture={handleLostPointerCapture}
+        >
+          <defs>
+            <linearGradient id={`chart-fill-${uid}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity="0.24" />
+              <stop offset="100%" stopColor={color} stopOpacity="0.01" />
+            </linearGradient>
+          </defs>
+          {[0.25, 0.5, 0.75].map((fraction) => (
+            <line
+              key={fraction}
+              x1="0"
+              x2={W}
+              y1={H * fraction}
+              y2={H * fraction}
+              stroke="rgba(148, 163, 184, 0.11)"
+              strokeWidth="1"
+              strokeDasharray="3 6"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {previousY != null && (
+            <line
+              x1="0"
+              x2={W}
+              y1={previousY}
+              y2={previousY}
+              stroke="rgba(226, 235, 248, 0.28)"
+              strokeWidth="1"
+              strokeDasharray="5 5"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
+          <path d={areaPath} fill={`url(#chart-fill-${uid})`} />
+          <path
+            d={linePath}
+            fill="none"
+            stroke={color}
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
           />
-        ))}
-        {previousY != null && (
-          <line
-            x1="0"
-            x2={W}
-            y1={previousY}
-            y2={previousY}
-            stroke="rgba(226, 235, 248, 0.28)"
-            strokeWidth="1"
-            strokeDasharray="5 5"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
-        <path d={areaPath} fill={`url(#chart-fill-${uid})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={color}
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
         </svg>
 
         {hoverPoint && hoverCoord && (

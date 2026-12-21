@@ -128,11 +128,11 @@ function requireVapid() {
 
 export function getPushConfig(userId) {
   initializePush();
-  const state = userId ? getState(userId) : null;
+  const state = getState(userId);
   return {
     enabled: Boolean(vapid),
     publicKey: vapid?.publicKey || null,
-    deviceCount: state ? state.pushSubscriptions.length : 0,
+    deviceCount: state.pushSubscriptions.length,
   };
 }
 
@@ -190,15 +190,15 @@ export function registerPushSubscription(userId, input, { previousEndpoint = nul
     typeof previousEndpoint === 'string' && previousEndpoint.length <= 4096 ? previousEndpoint.trim() : '';
   const cleanUserAgent = typeof userAgent === 'string' ? userAgent.slice(0, 300) : '';
 
-  // A browser push endpoint belongs to one account at a time. When a different user signs in
-  // on the same device and turns on push, move the endpoint to that user.
+  // A browser endpoint can belong to one account at a time. Never change another user's state:
+  // if the endpoint is already on another account, reject the request.
   for (const other of listUsers()) {
     if (other.id === userId) continue;
-    const otherState = getState(other.id);
-    if (otherState.pushSubscriptions.some((item) => item.endpoint === subscription.endpoint)) {
-      mutateState(other.id, (draft) => {
-        draft.pushSubscriptions = draft.pushSubscriptions.filter((item) => item.endpoint !== subscription.endpoint);
-      });
+    if (getState(other.id).pushSubscriptions.some((item) => item.endpoint === subscription.endpoint)) {
+      throw httpError(
+        409,
+        'This browser is already connected to push notifications on another account. Sign in to that account and turn off push, then try again.'
+      );
     }
   }
 
@@ -254,7 +254,7 @@ function deliver(subscription, payload, options) {
 }
 
 /**
- * Sends one JSON payload to every registered device. Subscriptions that the push service
+ * Sends one JSON payload to every registered device of the user. Subscriptions that the push service
  * reports as gone (HTTP 404 or 410) are removed. Other failures stay registered and are recorded.
  */
 export async function sendWebPush(userId, payload, { urgency = 'high', ttlSeconds = PUSH_TTL_SECONDS } = {}) {

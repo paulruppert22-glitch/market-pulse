@@ -69,8 +69,8 @@ export function getAlertCheckMeta() {
 export async function createAlert(userId, input) {
   const { symbol, type, value } = validateInput(input);
   const state = getState(userId);
-  if (!state.watchlist.includes(symbol)) {
-    throw httpError(400, `${symbol} is not in your watchlist. Add it to the watchlist first, then create an alert.`);
+  if (!state.watchlists.some((list) => list.symbols.includes(symbol))) {
+    throw httpError(400, `${symbol} is not in any of your watchlists. Add it to a watchlist first, then create an alert.`);
   }
   const activeCount = state.alerts.filter((alert) => alert.active).length;
   if (activeCount >= MAX_ACTIVE_ALERTS) {
@@ -181,14 +181,9 @@ function shouldTrigger(alert, quote, analysis) {
  * Price and percent alerts fire once and become inactive.
  * Signal-change alerts stay active and fire again on each later signal change.
  */
-export async function runAlertCheck(options = {}) {
-  const scopedUserId = typeof options === 'string' ? options : options?.userId || null;
+export async function runAlertCheck({ userId: scopedUserId = null } = {}) {
   if (running) {
-    return {
-      ...emptyCheckResult(),
-      skipped: true,
-      push: { alerts: 0, sent: 0, failed: 0, removed: 0, skipped: true, errors: [] },
-    };
+    return { ...emptyCheckResult(), skipped: true };
   }
   running = true;
   const startedAt = Date.now();

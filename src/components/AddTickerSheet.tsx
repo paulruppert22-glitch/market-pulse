@@ -4,18 +4,29 @@ import { Check, Loader2, Plus, Search, X } from 'lucide-react';
 import { apiGet, apiSend, errorMessage } from '../api';
 import { useBodyLock, useEscape } from '../hooks';
 import { toast } from '../toast';
-import type { SearchResult } from '../types';
+import { useWatchlists } from '../WatchlistContext';
+import type { SearchResult, WatchlistItem } from '../types';
 
 interface AddTickerSheetProps {
   open: boolean;
   onClose: () => void;
   existingSymbols: string[];
+  watchlistId?: string | null;
+  watchlistName?: string;
   onAdded: (symbol: string) => void | Promise<void>;
 }
 
 const POPULAR = ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMZN', 'GOOGL', 'META', 'SPY', 'QQQ', 'BTC-USD', 'ETH-USD'];
 
-export function AddTickerSheet({ open, onClose, existingSymbols, onAdded }: AddTickerSheetProps) {
+export function AddTickerSheet({
+  open,
+  onClose,
+  existingSymbols,
+  watchlistId = null,
+  watchlistName = '',
+  onAdded,
+}: AddTickerSheetProps) {
+  const { syncWatchlists } = useWatchlists();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searching, setSearching] = useState(false);
@@ -76,14 +87,22 @@ export function AddTickerSheet({ open, onClose, existingSymbols, onAdded }: AddT
     const symbol = rawSymbol.trim().toUpperCase();
     if (!symbol) return;
     if (existingSet.has(symbol)) {
-      toast(`${symbol} is already in your watchlist.`, 'info');
+      toast(`${symbol} is already in ${watchlistName || 'your watchlist'}.`, 'info');
       return;
     }
     setAddingSymbol(symbol);
     setError(null);
     try {
-      await apiSend<{ added: boolean; symbols: string[] }>('/api/watchlist', 'POST', { symbol });
-      toast(`${symbol} added to watchlist`, 'success');
+      const path = watchlistId
+        ? `/api/watchlists/${encodeURIComponent(watchlistId)}/symbols`
+        : '/api/watchlist';
+      const response = await apiSend<{ added: boolean; symbols: string[]; watchlists?: WatchlistItem[] }>(
+        path,
+        'POST',
+        { symbol }
+      );
+      if (response.watchlists) syncWatchlists(response.watchlists);
+      toast(`${symbol} added to ${watchlistName || 'watchlist'}`, 'success');
       await onAdded(symbol);
       onClose();
     } catch (err) {
@@ -111,6 +130,11 @@ export function AddTickerSheet({ open, onClose, existingSymbols, onAdded }: AddT
           <div>
             <p className="eyebrow">WATCHLIST</p>
             <h2 id="add-ticker-title">Add a ticker</h2>
+            {watchlistName && (
+              <p className="add-sheet-target">
+                Adding to <strong>{watchlistName}</strong>
+              </p>
+            )}
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close search" disabled={Boolean(addingSymbol)}>
             <X size={20} />
@@ -171,7 +195,10 @@ export function AddTickerSheet({ open, onClose, existingSymbols, onAdded }: AddT
                 );
               })}
             </div>
-            <p className="sheet-note">Search by company name or ticker. You can also add stocks, ETFs, indices and crypto.</p>
+            <p className="sheet-note">
+              Search by company name or ticker. You can also add stocks, ETFs, indices and crypto
+              {watchlistName ? ` to ${watchlistName}` : ''}.
+            </p>
           </div>
         ) : (
           <div className="search-results" aria-live="polite">
