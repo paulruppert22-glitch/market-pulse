@@ -24,6 +24,7 @@ interface WatchlistContextValue {
   createWatchlist: (name: string) => Promise<WatchlistItem>;
   renameWatchlist: (id: string, name: string) => Promise<WatchlistItem>;
   deleteWatchlist: (id: string) => Promise<void>;
+  reorderWatchlists: (ids: string[]) => Promise<WatchlistItem[]>;
 }
 
 const WatchlistContext = createContext<WatchlistContextValue | null>(null);
@@ -165,6 +166,16 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
     [syncWatchlists]
   );
 
+  const reorderWatchlists = useCallback(
+    async (ids: string[]): Promise<WatchlistItem[]> => {
+      const response = await apiSend<{ watchlists: WatchlistItem[] }>('/api/watchlists/order', 'PUT', { ids });
+      const next = response.watchlists || [];
+      syncWatchlists(next, selectedRef.current);
+      return next;
+    },
+    [syncWatchlists]
+  );
+
   const selected = useMemo(
     () => watchlists.find((list) => list.id === selectedId) || null,
     [watchlists, selectedId]
@@ -183,6 +194,7 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
       createWatchlist,
       renameWatchlist,
       deleteWatchlist,
+      reorderWatchlists,
     }),
     [
       watchlists,
@@ -196,6 +208,7 @@ export function WatchlistProvider({ children }: { children: ReactNode }) {
       createWatchlist,
       renameWatchlist,
       deleteWatchlist,
+      reorderWatchlists,
     ]
   );
 

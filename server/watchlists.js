@@ -74,6 +74,27 @@ export function renameWatchlist(userId, watchlistId, rawName) {
   });
 }
 
+export function reorderWatchlists(userId, rawIds) {
+  if (!Array.isArray(rawIds) || rawIds.some((id) => typeof id !== 'string')) {
+    throw httpError(400, 'Send your watchlist ids in priority order.');
+  }
+  const ids = rawIds.map((id) => id.trim());
+  return mutateState(userId, (state) => {
+    const currentIds = state.watchlists.map((list) => list.id);
+    const unique = new Set(ids);
+    if (
+      ids.length !== currentIds.length ||
+      unique.size !== ids.length ||
+      ids.some((id) => !currentIds.includes(id))
+    ) {
+      throw httpError(400, 'Send each of your watchlist ids once, in priority order.');
+    }
+    const byId = new Map(state.watchlists.map((list) => [list.id, list]));
+    state.watchlists = ids.map((id) => byId.get(id));
+    return { watchlists: publicWatchlists(state.watchlists) };
+  });
+}
+
 export function deleteWatchlist(userId, watchlistId) {
   return mutateState(userId, (state) => {
     const list = resolveWatchlist(state.watchlists, watchlistId);

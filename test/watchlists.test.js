@@ -218,6 +218,7 @@ test('Named watchlists: migration, CRUD, limits, alerts, and per-user isolation'
     const routes = [
       ['GET', '/api/watchlists'],
       ['POST', '/api/watchlists', { name: 'Test' }],
+      ['PUT', '/api/watchlists/order', { ids: [] }],
       ['PATCH', '/api/watchlists/some-id', { name: 'Test' }],
       ['DELETE', '/api/watchlists/some-id'],
       ['POST', '/api/watchlists/some-id/symbols', { symbol: 'AAPL' }],

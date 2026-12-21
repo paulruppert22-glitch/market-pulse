@@ -13,6 +13,7 @@ import {
 } from './yahoo.js';
 import { analyzeSymbol } from './analysis.js';
 import { getMarketNews, getNewsForSymbols, getPerStockNews } from './news.js';
+import { applyNewsPriority, planWatchlistNews } from './newsPriority.js';
 import {
   MAX_WATCHLIST_NAME_LENGTH,
   MAX_WATCHLIST_SYMBOLS,
@@ -28,6 +29,7 @@ import {
   publicWatchlists,
   removeWatchlistSymbol,
   renameWatchlist,
+  reorderWatchlists,
   resolveWatchlist,
 } from './watchlists.js';
 import {
@@ -347,6 +349,10 @@ app.post('/api/watchlists', (req, res) => {
   res.status(201).json(createWatchlist(req.user.id, req.body?.name));
 });
 
+app.put('/api/watchlists/order', (req, res) => {
+  res.json(reorderWatchlists(req.user.id, req.body?.ids));
+});
+
 app.patch('/api/watchlists/:id', (req, res) => {
   res.json(renameWatchlist(req.user.id, req.params.id, req.body?.name));
 });
@@ -573,12 +579,28 @@ app.get(
     }
 
     if (scope === 'watchlist') {
-      const symbols = [...getState(req.user.id).watchlists[0].symbols].slice(0, 12);
-      if (!symbols.length) {
-        return res.json({ scope: 'watchlist', symbols: [], items: [], failed: [], updatedAt: Date.now() });
+      const watchlists = getState(req.user.id).watchlists;
+      const plan = planWatchlistNews(watchlists);
+      if (!plan.symbols.length) {
+        return res.json({
+          scope: 'watchlist',
+          symbols: [],
+          items: [],
+          failed: [],
+          lists: plan.lists,
+          updatedAt: Date.now(),
+        });
       }
-      const result = await getNewsForSymbols(symbols);
-      return res.json({ scope: 'watchlist', symbols: result.symbols, items: result.items, failed: result.failed, updatedAt: Date.now() });
+      const result = await getNewsForSymbols(plan.symbols, { limit: 0 });
+      const items = applyNewsPriority(result.items, plan, { multiList: watchlists.length > 1 });
+      return res.json({
+        scope: 'watchlist',
+        symbols: result.symbols,
+        items,
+        failed: result.failed,
+        lists: plan.lists,
+        updatedAt: Date.now(),
+      });
     }
 
     try {

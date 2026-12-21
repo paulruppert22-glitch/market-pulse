@@ -68,6 +68,11 @@ export default function NewsPage() {
 
   const items = data?.items || [];
   const isEmptyWatchlist = scope === 'watchlist' && data && (data.symbols || []).length === 0;
+  const listAllocations = data?.lists || [];
+  const showListPriority = scope === 'watchlist' && listAllocations.length > 1;
+  const zeroSlotLists = showListPriority
+    ? listAllocations.filter((list) => list.symbolCount > 0 && list.slots === 0)
+    : [];
 
   return (
     <div className="page news-page">
@@ -130,6 +135,21 @@ export default function NewsPage() {
           <button type="button" className="text-btn" onClick={() => void load(scope, 'refresh')}>
             Retry
           </button>
+        </div>
+      )}
+
+      {showListPriority && (
+        <div className="news-rule" role="note">
+          <Info size={14} aria-hidden="true" />
+          <p>
+            Stories from your top watchlists come first. Low-priority lists show less news.
+            {zeroSlotLists.length > 0 && (
+              <>
+                {' '}
+                No news slots: {zeroSlotLists.map((list) => list.name).join(', ')}.
+              </>
+            )}
+          </p>
         </div>
       )}
 
@@ -204,7 +224,12 @@ export default function NewsPage() {
             )}
             <div className="news-grid">
               {items.map((item) => (
-                <NewsCard key={item.id} item={item} showTicker={scope === 'watchlist'} />
+                <NewsCard
+                  key={item.id}
+                  item={item}
+                  showTicker={scope === 'watchlist'}
+                  showList={showListPriority}
+                />
               ))}
             </div>
             <p className="page-footnote">

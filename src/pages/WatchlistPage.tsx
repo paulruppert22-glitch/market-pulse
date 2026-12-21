@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowUpDown,
   Loader2,
   Minus,
   MoreHorizontal,
@@ -17,7 +18,7 @@ import { apiGet, apiSend, errorMessage } from '../api';
 import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { AddTickerSheet } from '../components/AddTickerSheet';
 import { Sparkline } from '../components/Sparkline';
-import { DeleteWatchlistModal, WatchlistNameModal } from '../components/WatchlistDialogs';
+import { DeleteWatchlistModal, WatchlistNameModal, WatchlistPrioritySheet } from '../components/WatchlistDialogs';
 import { fmtClock, fmtNumber, fmtPercent, fmtPrice, toneClass } from '../format';
 import { toast } from '../toast';
 import { useWatchlists } from '../WatchlistContext';
@@ -43,6 +44,7 @@ export default function WatchlistPage() {
     createWatchlist,
     renameWatchlist,
     deleteWatchlist,
+    reorderWatchlists,
   } = useWatchlists();
 
   const [data, setData] = useState<WatchlistResponse | null>(null);
@@ -57,6 +59,7 @@ export default function WatchlistPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [priorityOpen, setPriorityOpen] = useState(false);
 
   const dataRef = useRef<WatchlistResponse | null>(null);
   const requestSeqRef = useRef(0);
@@ -109,6 +112,7 @@ export default function WatchlistPage() {
     setMenuOpen(false);
     setRenameOpen(false);
     setDeleteOpen(false);
+    setPriorityOpen(false);
 
     void load(selectedId, 'initial');
     const timer = window.setInterval(() => {
@@ -218,6 +222,15 @@ export default function WatchlistPage() {
       </section>
 
       {watchlists.length > 0 && (
+        <p className="priority-line">
+          <Star size={11} aria-hidden="true" />
+          <span>
+            Top priority: <strong>{watchlists[0].name}</strong>
+          </span>
+        </p>
+      )}
+
+      {watchlists.length > 0 && (
         <div className="watchlist-switcher">
           <div className="watchlist-chips" role="tablist" aria-label="Switch watchlist">
             {watchlists.map((list) => {
@@ -259,12 +272,23 @@ export default function WatchlistPage() {
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               disabled={!selected}
-              title="Rename or delete current list"
+              title="List options and priority"
             >
               <MoreHorizontal size={19} />
             </button>
             {menuOpen && selected && (
               <div className="watchlist-menu" role="menu" aria-label={`Options for ${selected.name}`}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="watchlist-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setPriorityOpen(true);
+                  }}
+                >
+                  <ArrowUpDown size={15} /> Change priority
+                </button>
                 <button
                   type="button"
                   role="menuitem"
@@ -496,6 +520,15 @@ export default function WatchlistPage() {
         onAdded={() => {
           setEditMode(false);
           if (selectedId) void load(selectedId, 'poll');
+        }}
+      />
+
+      <WatchlistPrioritySheet
+        open={priorityOpen}
+        lists={watchlists}
+        onClose={() => setPriorityOpen(false)}
+        onReorder={async (ids) => {
+          await reorderWatchlists(ids);
         }}
       />
 

@@ -312,7 +312,7 @@ export async function getPerStockNews(symbol) {
   );
 }
 
-export async function getNewsForSymbols(symbols) {
+export async function getNewsForSymbols(symbols, { limit = 40 } = {}) {
   const unique = Array.from(new Set(symbols.map((s) => String(s).toUpperCase()))).slice(0, 12);
   if (!unique.length) return { items: [], symbols: [], failed: [] };
   const results = await Promise.allSettled(unique.map((symbol) => getPerStockNews(symbol)));
@@ -322,8 +322,10 @@ export async function getNewsForSymbols(symbols) {
     if (result.status === 'fulfilled') lists.push(result.value);
     else failed.push({ symbol: unique[index], error: result.reason?.message || 'News unavailable' });
   });
+  const merged = mergeNews(...lists);
   return {
-    items: mergeNews(...lists).slice(0, 40),
+    // limit 0 keeps every item so the caller can order by list priority before it caps the feed.
+    items: limit > 0 ? merged.slice(0, limit) : merged,
     symbols: unique,
     failed,
   };

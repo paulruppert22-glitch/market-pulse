@@ -188,6 +188,18 @@ export interface NewsItem {
   publishedAt: number;
   link: string;
   ticker: string | null;
+  watchlistId?: string | null;
+  watchlistName?: string | null;
+  listRank?: number | null;
+}
+
+export interface NewsListAllocation {
+  id: string;
+  name: string;
+  rank: number;
+  slots: number;
+  symbolCount: number;
+  symbols: string[];
 }
 
 export interface NewsResponse {
@@ -196,6 +208,7 @@ export interface NewsResponse {
   symbols?: string[];
   items: NewsItem[];
   failed?: { symbol: string; error: string }[];
+  lists?: NewsListAllocation[];
   updatedAt: number;
 }
 

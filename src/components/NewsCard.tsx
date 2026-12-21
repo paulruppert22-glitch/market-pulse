@@ -15,10 +15,11 @@ function sourceClass(source: string): string {
 interface NewsCardProps {
   item: NewsItem;
   showTicker?: boolean;
+  showList?: boolean;
   compact?: boolean;
 }
 
-export function NewsCard({ item, showTicker = false, compact = false }: NewsCardProps) {
+export function NewsCard({ item, showTicker = false, showList = false, compact = false }: NewsCardProps) {
   const initial = item.source?.trim().charAt(0).toUpperCase() || 'N';
   return (
     <a
@@ -41,6 +42,17 @@ export function NewsCard({ item, showTicker = false, compact = false }: NewsCard
           <ArrowUpRight size={16} />
         </span>
       </div>
+      {showList && item.watchlistName && (
+        <div className="news-list-line">
+          <span
+            className={`news-list-tag ${item.listRank === 1 ? 'top' : ''}`}
+            title={`Watchlist priority ${item.listRank ?? ''}: ${item.watchlistName}`}
+          >
+            {item.listRank ? <span className="news-list-rank">#{item.listRank}</span> : null}
+            <span className="news-list-name">{item.watchlistName}</span>
+          </span>
+        </div>
+      )}
       <h3 className="news-title">{item.title}</h3>
       {item.summary && <p className="news-summary">{item.summary}</p>}
     </a>

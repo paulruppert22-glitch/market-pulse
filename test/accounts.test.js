@@ -179,6 +179,7 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
       ['DELETE', '/api/watchlist/AAPL'],
       ['GET', '/api/watchlists'],
       ['POST', '/api/watchlists', { name: 'Test' }],
+      ['PUT', '/api/watchlists/order', { ids: [] }],
       ['PATCH', '/api/watchlists/list-id', { name: 'Test' }],
       ['DELETE', '/api/watchlists/list-id'],
       ['POST', '/api/watchlists/list-id/symbols', { symbol: 'AAPL' }],

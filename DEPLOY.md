@@ -98,7 +98,7 @@ The free volume is 0.5 GB. That is enough for accounts, sessions, up to 10 watch
 3. Copy the link. It looks like `https://market-pulse-production-xxxx.up.railway.app`.
 4. If the service does not deploy by itself, tap **Deploy**, or open the three-dot menu and tap **Redeploy**.
 5. Wait until the build and deploy finish with a green status.
-6. Open the link in Safari. Check the lock icon, create an account, add a ticker, and test an alert. On the Watchlist page, try creating and switching lists. On a stock page, drag on the chart and check that the top price follows your finger, then returns to the live price when you let go.
+6. Open the link in Safari. Check the lock icon, create an account, add a ticker, and test an alert. On the Watchlist page, try creating and switching lists. Tap the three-dot menu, tap **Change priority**, and move a list up or down with the arrows. Open **News**, tap **My Stocks**, and check that stories from the top list come first and lower lists show less news. On a stock page, drag on the chart and check that the top price follows your finger, then returns to the live price when you let go.
 7. To check the server, open the link with `/api/health` at the end. It should show `"ok":true`.
 
 ### A8. Turn on iPhone notifications

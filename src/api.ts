@@ -61,7 +61,7 @@ export function apiGet<T>(path: string): Promise<T> {
   return request<T>(path);
 }
 
-export function apiSend<T>(path: string, method: 'POST' | 'DELETE' | 'PATCH', body?: unknown): Promise<T> {
+export function apiSend<T>(path: string, method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', body?: unknown): Promise<T> {
   return request<T>(path, {
     method,
     body: body === undefined ? undefined : JSON.stringify(body),
