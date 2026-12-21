@@ -1,0 +1,36 @@
+{
+  "name": "market-pulse",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Market Pulse - a phone-first stock watchlist, AI-style indicator analysis, news, and alerts app.",
+  "engines": {
+    "node": ">=22 <25"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "start": "node server/index.js",
+    "dev": "npm run build && node server/index.js",
+    "icons": "node scripts/generate-icons.mjs",
+    "check-alerts": "node server/check-alerts.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.1.1",
+    "@fontsource-variable/space-grotesk": "^5.1.1",
+    "express": "^4.21.2",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "sharp": "^0.33.5",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

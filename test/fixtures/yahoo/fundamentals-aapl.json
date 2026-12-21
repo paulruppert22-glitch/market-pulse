@@ -1,0 +1,73 @@
+{
+  "timeseries": {
+    "result": [
+      {
+        "meta": { "type": ["quarterlyOrdinarySharesNumber"] },
+        "timestamp": [1751250600, 1759189800],
+        "quarterlyOrdinarySharesNumber": [
+          {
+            "asOfDate": "2025-06-30",
+            "periodType": "3M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 15000000000, "fmt": "15.00B" }
+          },
+          {
+            "asOfDate": "2025-09-30",
+            "periodType": "3M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 14800000000, "fmt": "14.80B" }
+          }
+        ]
+      },
+      {
+        "meta": { "type": ["annualOrdinarySharesNumber"] },
+        "timestamp": [1727677800, 1759189800],
+        "annualOrdinarySharesNumber": [
+          {
+            "asOfDate": "2024-09-30",
+            "periodType": "12M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 15200000000, "fmt": "15.20B" }
+          },
+          {
+            "asOfDate": "2025-09-30",
+            "periodType": "12M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 14900000000, "fmt": "14.90B" }
+          }
+        ]
+      },
+      {
+        "meta": { "type": ["annualPeRatio"] },
+        "timestamp": [1727677800, 1759189800],
+        "annualPeRatio": [
+          {
+            "asOfDate": "2024-09-30",
+            "periodType": "12M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 34.2, "fmt": "34.20" }
+          },
+          {
+            "asOfDate": "2025-09-30",
+            "periodType": "12M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 31.5, "fmt": "31.50" }
+          }
+        ]
+      },
+      {
+        "meta": { "type": ["quarterlyPeRatio"] },
+        "timestamp": [1759189800],
+        "quarterlyPeRatio": [
+          {
+            "asOfDate": "2025-09-30",
+            "periodType": "3M",
+            "currencyCode": "USD",
+            "reportedValue": { "raw": 33.1, "fmt": "33.10" }
+          }
+        ]
+      }
+    ],
+    "error": null
+  }
+}

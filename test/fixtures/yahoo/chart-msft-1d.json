@@ -1,0 +1,47 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "MSFT",
+          "exchangeName": "NMS",
+          "fullExchangeName": "NasdaqGS",
+          "instrumentType": "EQUITY",
+          "regularMarketTime": 1765810020,
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 512.4,
+          "fiftyTwoWeekHigh": 520.0,
+          "fiftyTwoWeekLow": 365.2,
+          "regularMarketDayHigh": 514.25,
+          "regularMarketDayLow": 506.85,
+          "regularMarketVolume": 20145000,
+          "longName": "Microsoft Corporation",
+          "shortName": "Microsoft Corporation",
+          "chartPreviousClose": 508.1,
+          "previousClose": 508.1,
+          "currentTradingPeriod": {
+            "pre": { "timezone": "EST", "start": 1765805400, "end": 1765809000, "gmtoffset": -18000, "current": false },
+            "regular": { "timezone": "EST", "start": 1765809000, "end": 1765832400, "gmtoffset": -18000, "current": false },
+            "post": { "timezone": "EST", "start": 1765832400, "end": 1765846800, "gmtoffset": -18000, "current": false }
+          },
+          "dataGranularity": "5m",
+          "range": "1d"
+        },
+        "timestamp": [1765809000, 1765809300, 1765809600, 1765809900],
+        "indicators": {
+          "quote": [
+            {
+              "open": [508.5, 508.9, 510.1, 511.6],
+              "high": [509.1, 510.4, 512.0, 514.25],
+              "low": [507.6, 508.2, 509.6, 511.2],
+              "close": [508.9, 510.2, 511.75, 512.4],
+              "volume": [4100000, 3200000, 3800000, 5050000]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

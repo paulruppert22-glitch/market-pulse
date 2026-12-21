@@ -1,0 +1,132 @@
+# Deploy Market Pulse to Render (phone guide)
+
+Market Pulse runs on Render as one Node web service. Render builds the React frontend, serves it from the Node server, and keeps app data on a small persistent disk.
+
+**Cost note:** Render persistent disks are not available on free services. The included `render.yaml` uses the paid `0.5c-512mb` instance (about US$7/month, previously called Starter) plus a 1 GB disk (about US$0.25/month). Prices can change; check Render's pricing page. Have a payment method ready.
+
+## 1. Create a GitHub account and a repository
+
+Do this in your phone browser.
+
+1. Go to **github.com/signup**. Create an account, verify your email, and sign in. If you already have an account, skip this.
+2. Go to **github.com/new**.
+3. **Repository name:** `market-pulse`.
+4. Choose **Public** or **Private** (Render works with both).
+5. Leave **Add a README**, **Add .gitignore**, and **Choose a license** switched off. The repo must start empty.
+6. Tap **Create repository**. Keep this page open; your repo URL is:
+   `https://github.com/YOUR-GITHUB-USERNAME/market-pulse`
+
+## 2. Push the code to GitHub
+
+The app is already committed locally. Run these commands in a terminal in the project folder (the folder that contains `render.yaml`). Use a computer, or a phone terminal app such as Termux (Android) or iSH (iPhone).
+
+```bash
+git remote add origin https://github.com/YOUR-GITHUB-USERNAME/market-pulse.git
+git branch -M main
+git push -u origin main
+```
+
+Replace `YOUR-GITHUB-USERNAME` with your GitHub username.
+
+- When Git asks for a **Username**, enter your GitHub username.
+- When Git asks for a **Password**, paste a GitHub **Personal Access Token**, not your account password. To create one on your phone: GitHub profile picture → **Settings** → **Developer settings** → **Personal access tokens** → **Tokens (classic)** → **Generate new token (classic)** → tick **repo** → **Generate token** → copy it. Keep the token private and revoke it when you are done.
+- If Git says the remote already exists, skip the first command, or run `git remote set-url origin https://github.com/YOUR-GITHUB-USERNAME/market-pulse.git`.
+- If the push is rejected because the repo has a README, run `git pull --rebase origin main`, then `git push -u origin main`.
+
+Refresh your GitHub repo page in the browser. You should see `render.yaml`, `package.json`, `server/`, `src/`, and the other project files on the `main` branch.
+
+## 3. Create a Render account
+
+1. Go to **render.com** and tap **Sign Up**.
+2. Sign up with GitHub (easiest) or email. Verify your email and sign in.
+3. If Render asks you to create or choose a workspace, keep the default personal/Hobby workspace.
+
+## 4. Create the Blueprint and deploy
+
+Do this in your phone browser at **dashboard.render.com**.
+
+1. Tap **+ New**, then **Blueprint**.
+2. Tap **Connect GitHub** (or **Connect account**). Authorize Render, choose **Only select repositories**, select `market-pulse`, and tap **Install & Authorize**.
+3. Back in Render, tap **Connect** next to `YOUR-GITHUB-USERNAME/market-pulse`.
+4. On the Blueprint form:
+   - **Blueprint Name:** `market-pulse` (any name you like).
+   - **Branch:** `main`.
+   - **Blueprint Path:** `render.yaml`.
+   - Check that the preview shows one Node web service, plan `0.5c-512mb`, and a **1 GB disk** mounted at `/var/data`.
+5. Tap **Deploy Blueprint** (the button may say **Apply**). If Render asks for a payment method or plan confirmation, add one. Do not switch to the free plan: free services cannot attach the disk, and your data would be lost on restart.
+
+If Render says the service **name is already taken**, open your repo on GitHub, open `render.yaml`, tap the pencil icon, change `name: market-pulse` to a unique name such as `market-pulse-paul`, tap **Commit changes**, then return to Render and let the Blueprint sync again.
+
+## 5. Wait for the first deploy
+
+1. Render runs `npm ci --include=dev && npm run build`, then `npm start`, and checks `/api/health`.
+2. The first build usually takes 2–4 minutes. Watch the log if you are curious. Wait until the service shows **Live**.
+3. Open the service's URL shown at the top of the page:
+   `https://<your-service-name>.onrender.com`
+4. Check that the padlock is present, the watchlist loads, and prices appear. Quotes may say **CNBC** if Yahoo is rate-limiting the server; that is normal fallback behaviour.
+
+## 6. Environment variables and VAPID secrets
+
+The Blueprint sets these automatically:
+
+| Variable | Value on Render | Notes |
+| --- | --- | --- |
+| `NODE_ENV` | `production` | Enables HTTPS redirects and production behaviour. |
+| `DATA_DIR` | `/var/data` | Matches the 1 GB persistent disk. |
+| `PORT` | Set by Render | The server reads `PORT` and listens on `0.0.0.0`. Do not set it yourself. |
+| `HOST` | Leave unset | Defaults to `0.0.0.0`, which Render needs. |
+
+Optional variables (set them only if you need them):
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `VAPID_PUBLIC_KEY` | value from `vapid.json` | Optional. Set both VAPID keys or neither. |
+| `VAPID_PRIVATE_KEY` | value from `vapid.json` | Keep secret. Never commit it. |
+| `VAPID_SUBJECT` | `mailto:you@example.com` | Contact address for push. Defaults to `mailto:alerts@market-pulse.app`. |
+| `PUBLIC_URL` | `https://pulse.example.com` | Optional fixed public origin for share previews. Leave empty to use the request URL. |
+
+**Default (recommended):** on first start the server creates `/var/data/vapid.json` with new Web Push (VAPID) keys and reuses it after every restart and deploy. Push works with no extra setup.
+
+**To set VAPID keys as secrets instead:**
+
+1. Get the key pair from your local `data/vapid.json` (`publicKey` and `privateKey`), or from Render: open the service → **Shell** and run `cat /var/data/vapid.json`.
+2. In Render, open the service → **Environment** → **Add Environment Variable**.
+3. Add `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` with the two values. Add `VAPID_SUBJECT` if you want your own contact email.
+4. Tap **Save Changes**. Render redeploys the service. If both keys are set, they override `vapid.json`; if only one is set, web push is disabled until you set the other or remove both.
+
+Do not commit keys to GitHub. `.env` files, `data/state.json`, and `data/vapid.json` are ignored by Git. `.env.example` lists every variable for reference; the server reads real environment variables and does not auto-load `.env` files.
+
+**What survives restarts:** the disk at `/var/data` stores `state.json` (watchlist, alerts, notifications, push subscriptions) and `vapid.json`. These survive restarts and deploys as long as you keep the disk and keep `DATA_DIR=/var/data`. The app has no login, so anyone with the URL can view and change the shared watchlist and alerts. The disk requires a single instance, so each deploy restarts the service briefly.
+
+## 7. Add a custom domain later
+
+1. In Render, open the service → **Settings** → **Custom Domains** → **+ Add Custom Domain**.
+2. Enter your domain, for example `pulse.example.com`, and tap **Save**. Render shows the DNS record to create. Adding `www.example.com` or `example.com` also pairs the other one and redirects between them.
+3. At your domain/DNS provider, add:
+   - **Subdomain** (for example `www`, `pulse`): **CNAME** pointing to `<your-service-name>.onrender.com`.
+   - **Root domain** (`@`): **ALIAS**, **ANAME**, or CNAME flattening pointing to `<your-service-name>.onrender.com`. If your provider has none of those, use an **A** record pointing to `216.24.57.1`.
+   - Remove any conflicting A or AAAA records. With Cloudflare, set the record to **DNS only** (grey cloud).
+4. Return to Render and tap **Verify**. Wait for DNS to spread and for Render to issue the free HTTPS certificate (often a few minutes, sometimes longer).
+5. Optional: in Render → **Environment**, add `PUBLIC_URL=https://your-domain.example` so link previews always use your domain.
+6. Open `https://your-domain.example` and check the padlock and prices. Share-link previews use the current public address automatically, and `PUBLIC_URL` overrides it if set.
+
+**Important for push:** installing the app and push subscriptions are tied to the web address. After changing to a custom domain, open the new address on your iPhone, add it to the Home Screen again, and turn notifications on again. Your watchlist and alerts stay on the disk, and your VAPID keys stay the same.
+
+## 8. iPhone: Add to Home Screen and turn on push
+
+Web push on iPhone needs **iOS 16.4 or later** and must be opened from the Home Screen app.
+
+1. Open `https://<your-service-name>.onrender.com` (or your custom domain) in **Safari** on the iPhone.
+2. Tap the **Share** button (square with an arrow), scroll down, and tap **Add to Home Screen**. Tap **Add**.
+3. Open **Market Pulse** from the new Home Screen icon, not from Safari.
+4. Open the **Alerts** tab. Under **Turn on alert notifications**, tap **Enable notifications** (or **Turn on web push**) and tap **Allow** when asked.
+5. Tap **Send test push**. Close or switch away from the app and check that the notification arrives. Tapping it should open the Alerts tab.
+6. If notifications were blocked earlier, open iPhone **Settings** → **Notifications** → **Market Pulse** and allow them. You can manage devices in the app with **Turn off push** or **Send test push**.
+
+## Troubleshooting
+
+- **Build fails:** open the service → **Logs**. Check that Render built the `main` branch and found `render.yaml` at the repo root.
+- **Disk or plan error:** make sure the plan is `0.5c-512mb` (not `free`) and that the Blueprint created the disk `market-pulse-data` at `/var/data`.
+- **Page does not load yet:** wait for the deploy to reach **Live**; the first boot can take a moment while the disk is prepared. Check `/api/health` on your URL.
+- **No prices:** external quote providers (Yahoo/CNBC) may be briefly rate-limited. CNBC is the normal fallback source. Try again in a minute.
+- **Push is not available:** check that both VAPID keys are set or both are empty, then redeploy. On iPhone, confirm you opened the app from the Home Screen icon.

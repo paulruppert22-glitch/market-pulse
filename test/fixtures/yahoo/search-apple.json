@@ -1,0 +1,78 @@
+{
+  "explains": [],
+  "count": 6,
+  "quotes": [
+    {
+      "exchange": "NMS",
+      "shortname": "Apple Inc.",
+      "quoteType": "EQUITY",
+      "symbol": "AAPL",
+      "index": "quotes",
+      "score": 1002000,
+      "typeDisp": "Equity",
+      "longname": "Apple Inc.",
+      "exchDisp": "NASDAQ",
+      "sector": "Technology",
+      "industry": "Consumer Electronics"
+    },
+    {
+      "exchange": "NMS",
+      "shortname": "Apple Inc. C240119C00150000",
+      "quoteType": "OPTION",
+      "symbol": "AAPL240119C00150000",
+      "index": "quotes",
+      "score": 1000,
+      "typeDisp": "Option"
+    },
+    {
+      "exchange": "MEX",
+      "shortname": "Apple Inc.",
+      "quoteType": "EQUITY",
+      "symbol": "AAPL.MX",
+      "index": "quotes",
+      "score": 800,
+      "typeDisp": "Equity",
+      "longname": "Apple Inc.",
+      "exchDisp": "Mexico",
+      "sector": "Technology"
+    },
+    {
+      "exchange": "GER",
+      "shortname": "Apple Inc.",
+      "quoteType": "EQUITY",
+      "symbol": "APC.DE",
+      "index": "quotes",
+      "score": 700,
+      "typeDisp": "Equity",
+      "longname": "Apple Inc.",
+      "exchDisp": "XETRA",
+      "sector": "Technology"
+    },
+    {
+      "exchange": "CCY",
+      "shortname": "EUR/USD",
+      "quoteType": "CURRENCY",
+      "symbol": "EURUSD=X",
+      "index": "quotes",
+      "score": 500,
+      "typeDisp": "Currency"
+    },
+    {
+      "exchange": "NYQ",
+      "shortname": "Apple Hospitality REIT, Inc.",
+      "quoteType": "EQUITY",
+      "symbol": "APLE",
+      "index": "quotes",
+      "score": 400,
+      "typeDisp": "Equity",
+      "longname": "Apple Hospitality REIT, Inc.",
+      "exchDisp": "NYSE",
+      "sector": "Real Estate"
+    }
+  ],
+  "news": [],
+  "nav": [],
+  "lists": [],
+  "researchReports": [],
+  "totalTime": 25
+}

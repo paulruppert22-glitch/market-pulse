@@ -1,0 +1,47 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "SPY",
+          "exchangeName": "PCX",
+          "fullExchangeName": "NYSE Arca",
+          "instrumentType": "ETF",
+          "regularMarketTime": 1765810020,
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 727.39,
+          "fiftyTwoWeekHigh": 735.2,
+          "fiftyTwoWeekLow": 540.1,
+          "regularMarketDayHigh": 728.5,
+          "regularMarketDayLow": 723.6,
+          "regularMarketVolume": 55210000,
+          "longName": "SPDR S&P 500 ETF Trust",
+          "shortName": "SPDR S&P 500 ETF Trust",
+          "chartPreviousClose": 724.8,
+          "previousClose": 724.8,
+          "currentTradingPeriod": {
+            "pre": { "timezone": "EST", "start": 1765805400, "end": 1765809000, "gmtoffset": -18000, "current": false },
+            "regular": { "timezone": "EST", "start": 1765809000, "end": 1765832400, "gmtoffset": -18000, "current": false },
+            "post": { "timezone": "EST", "start": 1765832400, "end": 1765846800, "gmtoffset": -18000, "current": false }
+          },
+          "dataGranularity": "5m",
+          "range": "1d"
+        },
+        "timestamp": [1765809000, 1765809300, 1765809600, 1765809900],
+        "indicators": {
+          "quote": [
+            {
+              "open": [725.0, 725.2, 725.9, 726.5],
+              "high": [725.6, 726.3, 727.0, 728.5],
+              "low": [724.3, 724.8, 725.5, 726.1],
+              "close": [725.1, 725.9, 726.6, 727.39],
+              "volume": [12000000, 9000000, 11000000, 16000000]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

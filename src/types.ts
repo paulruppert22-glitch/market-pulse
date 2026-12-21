@@ -1,0 +1,192 @@
+export type Signal = 'Strong Buy' | 'Buy' | 'Hold' | 'Sell' | 'Strong Sell';
+
+export interface Quote {
+  symbol: string;
+  name: string;
+  shortName: string;
+  exchange: string;
+  currency: string;
+  instrumentType: string;
+  price: number;
+  previousClose: number;
+  change: number;
+  changePercent: number;
+  open: number | null;
+  dayHigh: number | null;
+  dayLow: number | null;
+  fiftyTwoWeekHigh: number | null;
+  fiftyTwoWeekLow: number | null;
+  volume: number | null;
+  marketTime: number;
+  marketState: string;
+  timezone: string;
+  sparkline: number[];
+  timestamps: number[];
+  source: string;
+}
+
+export interface Overview extends Quote {
+  inWatchlist: boolean;
+  marketCap: number | null;
+  peRatio: number | null;
+  peBasis: string | null;
+  peAsOf: string | null;
+  sharesOutstanding: number | null;
+  sharesAsOf: string | null;
+  avgVolume30: number | null;
+}
+
+export interface IndexQuote {
+  symbol: string;
+  label: string;
+  price: number;
+  change: number;
+  changePercent: number;
+  marketState: string;
+}
+
+export interface WatchlistResponse {
+  symbols: string[];
+  quotes: Quote[];
+  failed: { symbol: string; error: string }[];
+  indices: IndexQuote[];
+  marketState: string;
+  updatedAt: number;
+  refreshMs: number;
+}
+
+export interface SearchResult {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: string;
+  typeLabel: string;
+  sector: string;
+}
+
+export interface AnalysisReason {
+  category: string;
+  tone: 'positive' | 'negative' | 'neutral';
+  text: string;
+}
+
+export interface Analysis {
+  symbol: string;
+  name: string;
+  exchange: string;
+  currency: string;
+  price: number;
+  changePercent: number;
+  signal: Signal;
+  score: number;
+  confidence: 'High' | 'Medium' | 'Low';
+  confidenceScore: number;
+  summary: string;
+  reasons: AnalysisReason[];
+  riskNote: string;
+  riskLevel: 'Low' | 'Moderate' | 'High' | 'Very high';
+  disclaimer: string;
+  indicators: Record<string, number | null>;
+  generatedAt: number;
+  dataBars: number;
+  lastBarTime: number | null;
+  source: string;
+}
+
+export interface ChartPoint {
+  t: number;
+  c: number;
+}
+
+export interface ChartResponse {
+  symbol: string;
+  range: string;
+  interval: string;
+  currency: string;
+  timezone: string;
+  points: ChartPoint[];
+  previousClose: number;
+  last: number;
+  source: string;
+}
+
+export type AlertType = 'price_above' | 'price_below' | 'percent_up' | 'percent_down' | 'signal_change';
+
+export interface AlertRule {
+  id: string;
+  symbol: string;
+  type: AlertType;
+  value: number | null;
+  active: boolean;
+  createdAt: number;
+  triggeredAt: number | null;
+  triggerCount: number;
+  lastSignal: Signal | string | null;
+  lastScore: number | null;
+  lastPrice: number | null;
+  lastChangePercent: number | null;
+}
+
+export interface AppNotification {
+  id: string;
+  alertId: string;
+  symbol: string;
+  type: AlertType;
+  title: string;
+  body: string;
+  createdAt: number;
+  read: boolean;
+  meta?: Record<string, unknown>;
+}
+
+export interface PushConfig {
+  enabled: boolean;
+  publicKey: string | null;
+  deviceCount: number;
+}
+
+export interface PushTestResult {
+  sent: number;
+  failed: number;
+  removed: number;
+  total: number;
+}
+
+export interface AlertsResponse {
+  alerts: AlertRule[];
+  notifications: AppNotification[];
+  unreadCount: number;
+  meta: {
+    lastCheckedAt: number | null;
+    intervalMs: number;
+    running: boolean;
+  };
+  push: PushConfig;
+  serverTime: number;
+}
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  source: string;
+  publishedAt: number;
+  link: string;
+  ticker: string | null;
+}
+
+export interface NewsResponse {
+  scope: string;
+  symbol?: string;
+  symbols?: string[];
+  items: NewsItem[];
+  failed?: { symbol: string; error: string }[];
+  updatedAt: number;
+}
+
+export interface AnalysesResponse {
+  analyses: Analysis[];
+  failed: { symbol: string; error: string }[];
+  symbols: string[];
+  updatedAt: number;
+}

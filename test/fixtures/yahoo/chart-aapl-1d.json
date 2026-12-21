@@ -1,0 +1,74 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "AAPL",
+          "exchangeName": "NMS",
+          "fullExchangeName": "NasdaqGS",
+          "instrumentType": "EQUITY",
+          "regularMarketTime": 1765812420,
+          "hasPrePostMarketData": true,
+          "gmtoffset": -18000,
+          "timezone": "EST",
+          "exchangeTimezoneName": "America/New_York",
+          "regularMarketPrice": 337.76,
+          "fiftyTwoWeekHigh": 345.0,
+          "fiftyTwoWeekLow": 218.5,
+          "regularMarketDayHigh": 339.2,
+          "regularMarketDayLow": 329.05,
+          "regularMarketVolume": 48321000,
+          "longName": "Apple Inc.",
+          "shortName": "Apple Inc.",
+          "chartPreviousClose": 328.72,
+          "previousClose": 328.72,
+          "scale": 3,
+          "priceHint": 2,
+          "currentTradingPeriod": {
+            "pre": {
+              "timezone": "EST",
+              "start": 1765805400,
+              "end": 1765809000,
+              "gmtoffset": -18000,
+              "current": false
+            },
+            "regular": {
+              "timezone": "EST",
+              "start": 1765809000,
+              "end": 1765832400,
+              "gmtoffset": -18000,
+              "current": false
+            },
+            "post": {
+              "timezone": "EST",
+              "start": 1765832400,
+              "end": 1765846800,
+              "gmtoffset": -18000,
+              "current": false
+            }
+          },
+          "dataGranularity": "5m",
+          "range": "1d",
+          "validRanges": ["1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"]
+        },
+        "timestamp": [
+          1765809000, 1765809300, 1765809600, 1765809900, 1765810200, 1765810500,
+          1765810800, 1765811100, 1765811400, 1765811700, 1765812000, 1765812300
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "open": [329.8, 330.42, 330.1, null, 331.05, 331.6, 332.1, 332.85, 333.8, 334.3, 335.55, 336.2],
+              "high": [330.5, 330.8, 331.2, null, 331.6, 332.1, 332.8, 334.0, 334.6, 335.8, 336.5, 337.9],
+              "low": [329.4, 329.85, 329.95, null, 330.85, 331.4, 331.9, 332.7, 333.4, 334.1, 335.25, 336.0],
+              "close": [330.4, 330.35, 330.85, null, 331.25, 331.95, 332.6, 333.8, 334.25, 335.55, 336.2, 337.76],
+              "volume": [3120000, 2450000, 2180000, null, 2030000, 2760000, 3010000, 3890000, 3150000, 4220000, 4910000, 6870000]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}
