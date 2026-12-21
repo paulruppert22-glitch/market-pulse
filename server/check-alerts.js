@@ -4,10 +4,14 @@
  * Runs without the web server or a browser: `npm run check-alerts`
  */
 import { runAlertCheck, getAlertCheckMeta } from './alerts.js';
-import { getState } from './state.js';
+import { getState, listUsers } from './state.js';
 
-const active = getState().alerts.filter((alert) => alert.active).length;
-console.log(`[check-alerts] ${new Date().toISOString()} - checking ${active} active alert(s)...`);
+const users = listUsers();
+const active = users.reduce(
+  (sum, user) => sum + getState(user.id).alerts.filter((alert) => alert.active).length,
+  0
+);
+console.log(`[check-alerts] ${new Date().toISOString()} - checking ${active} active alert(s) across ${users.length} user(s)...`);
 
 try {
   const result = await runAlertCheck();
@@ -20,7 +24,7 @@ try {
     }
     if (result.push && result.push.alerts > 0) {
       if (result.push.skipped) {
-        console.log('[check-alerts] Web push skipped: no registered devices or push is not configured.');
+        console.log('[check-alerts] Web push skipped: no registered devices for the alert owners.');
       } else {
         console.log(
           `[check-alerts] Web push: sent ${result.push.sent}, failed ${result.push.failed}, removed ${result.push.removed}.`

@@ -96,7 +96,16 @@ Optional variables (set them only if you need them):
 
 Do not commit keys to GitHub. `.env` files, `data/state.json`, and `data/vapid.json` are ignored by Git. `.env.example` lists every variable for reference; the server reads real environment variables and does not auto-load `.env` files.
 
-**What survives restarts:** the disk at `/var/data` stores `state.json` (watchlist, alerts, notifications, push subscriptions) and `vapid.json`. These survive restarts and deploys as long as you keep the disk and keep `DATA_DIR=/var/data`. The app has no login, so anyone with the URL can view and change the shared watchlist and alerts. The disk requires a single instance, so each deploy restarts the service briefly.
+**What survives restarts:** the disk at `/var/data` stores `state.json` (accounts, sessions, and each user's watchlist, alerts, notifications, and push subscriptions) and `vapid.json`. These survive restarts and deploys as long as you keep the disk and keep `DATA_DIR=/var/data`. Each user signs in and sees only their own data. The disk requires a single instance, so each deploy restarts the service briefly.
+
+### AUTH note
+
+- Each person creates an account with email and password. Emails are stored in lowercase. Passwords must have at least 8 characters and are stored as salted scrypt hashes in `/var/data/state.json`.
+- Sign-in creates a random 32-byte session token. The server stores only a SHA-256 hash of the token. The browser receives the token in an `HttpOnly` and `SameSite=Lax` cookie; the cookie also has `Secure` when the site uses HTTPS. A session expires after 30 days without activity, and the expiry slides forward when the user is active.
+- **No extra environment variable or session secret is needed.** Sessions use random server-side tokens stored in `state.json`, so there is no signing key to manage. Keep `DATA_DIR=/var/data` and the persistent disk; that is where accounts and sessions live.
+- Sign-in and sign-up allow 10 tries per 15 minutes for each IP address and email pair.
+- There is no email verification and no password reset email yet. A user who forgets a password needs a new account until a mail service is added.
+- Older single-user data: if `/var/data/state.json` came from the previous version, startup saves a copy as `/var/data/state.v1.json` and starts the accounts version with no users. The old watchlist, alerts, notifications and push devices stay in that backup but are not attached to a new account. The first user must sign up, add tickers again, create alerts again, and turn notifications on again.
 
 ## 7. Add a custom domain later
 
@@ -119,9 +128,10 @@ Web push on iPhone needs **iOS 16.4 or later** and must be opened from the Home 
 1. Open `https://<your-service-name>.onrender.com` (or your custom domain) in **Safari** on the iPhone.
 2. Tap the **Share** button (square with an arrow), scroll down, and tap **Add to Home Screen**. Tap **Add**.
 3. Open **Market Pulse** from the new Home Screen icon, not from Safari.
-4. Open the **Alerts** tab. Under **Turn on alert notifications**, tap **Enable notifications** (or **Turn on web push**) and tap **Allow** when asked.
-5. Tap **Send test push**. Close or switch away from the app and check that the notification arrives. Tapping it should open the Alerts tab.
-6. If notifications were blocked earlier, open iPhone **Settings** → **Notifications** → **Market Pulse** and allow them. You can manage devices in the app with **Turn off push** or **Send test push**.
+4. Sign in, or tap **Create account** to make your own account. Each person needs their own account.
+5. Open the **Alerts** tab. Under **Turn on alert notifications**, tap **Enable notifications** (or **Turn on web push**) and tap **Allow** when asked.
+6. Tap **Send test push**. Close or switch away from the app and check that the notification arrives. Tapping it should open the Alerts tab.
+7. If notifications were blocked earlier, open iPhone **Settings** → **Notifications** → **Market Pulse** and allow them. You can manage devices in the app with **Turn off push** or **Send test push**.
 
 ## Troubleshooting
 

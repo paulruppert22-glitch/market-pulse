@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Info, Newspaper, RefreshCw, WifiOff } from 'lucide-react';
 import { apiGet, errorMessage } from '../api';
-import { AlertsBell, Brand } from '../components/Brand';
+import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { NewsCard } from '../components/NewsCard';
 import { fmtClock } from '../format';
 import type { NewsResponse } from '../types';
@@ -73,7 +73,10 @@ export default function NewsPage() {
     <div className="page news-page">
       <header className="brand-bar">
         <Brand />
-        <AlertsBell />
+        <div className="brand-bar-right">
+          <AccountButton />
+          <AlertsBell />
+        </div>
       </header>
 
       <section className="page-head">

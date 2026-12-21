@@ -35,12 +35,6 @@ function fixtureSubscription(endpoint, keys = browserKeys()) {
   return { endpoint, expirationTime: null, keys };
 }
 
-function resetSubscriptions(state) {
-  state.mutateState((draft) => {
-    draft.pushSubscriptions = [];
-  });
-}
-
 function httpStatus(expectedStatus, pattern) {
   return (err) => {
     assert.equal(err.status, expectedStatus);
@@ -52,6 +46,51 @@ function httpStatus(expectedStatus, pattern) {
 test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => {
   const state = await import('../server/state.js');
   const push = await import('../server/push.js');
+  const alice = state.createUser({ email: 'alice-push@example.com', passwordHash: 'scrypt$fixture' });
+  const userId = alice.id;
+
+  function resetSubscriptions(id = userId) {
+    state.mutateState(id, (draft) => {
+      draft.pushSubscriptions = [];
+    });
+  }
+
+  function setUserAlert(id, alert) {
+    state.mutateState(id, (draft) => {
+      draft.watchlist = ['AAPL'];
+      draft.notifications = [];
+      draft.alerts = alert ? [alert] : [];
+    });
+  }
+
+  function alertFixture(id, overrides = {}) {
+    return {
+      id,
+      symbol: 'AAPL',
+      type: 'price_above',
+      value: 330,
+      active: true,
+      createdAt: Date.now() - 1000,
+      triggeredAt: null,
+      triggerCount: 0,
+      lastSignal: null,
+      lastScore: null,
+      lastPrice: null,
+      lastChangePercent: null,
+      ...overrides,
+    };
+  }
+
+  function useChartFixture() {
+    const chartFixture = fs.readFileSync(path.join(FIXTURE_DIR, 'chart-aapl-1d.json'), 'utf8');
+    globalThis.fetch = async (input) => {
+      const url = new URL(typeof input === 'string' ? input : input.url);
+      if (url.hostname === 'query1.finance.yahoo.com' && url.pathname === '/v8/finance/chart/AAPL') {
+        return new Response(chartFixture, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      throw new Error(`Unexpected fetch in alert test: ${url.href}`);
+    };
+  }
 
   t.after(() => {
     push.__setPushTransportForTests(null);
@@ -60,8 +99,8 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
   });
 
   await t.test('creates VAPID keys once, stores them privately, and reuses them after reload', async () => {
-    resetSubscriptions(state);
-    const config = push.getPushConfig();
+    resetSubscriptions();
+    const config = push.getPushConfig(userId);
     assert.equal(config.enabled, true);
     assert.equal(config.deviceCount, 0);
     assert.match(config.publicKey, /^[A-Za-z0-9_-]{87}$/);
@@ -79,68 +118,73 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
     const stateText = fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8');
     assert.equal(stateText.includes(stored.privateKey), false);
     assert.equal(stateText.includes('"pushSubscriptions"'), true);
+    assert.equal(stateText.includes('scrypt$fixture'), true);
 
     const reloadedPush = await import('../server/push.js?reload=1');
-    const reloadedConfig = reloadedPush.getPushConfig();
+    const reloadedConfig = reloadedPush.getPushConfig(userId);
     assert.equal(reloadedConfig.enabled, true);
     assert.equal(reloadedConfig.publicKey, config.publicKey);
   });
 
-  await t.test('registers, validates, deduplicates, replaces, caps, and removes subscriptions', () => {
-    resetSubscriptions(state);
+  await t.test('registers, validates, deduplicates, replaces, caps, and removes subscriptions per user', () => {
+    resetSubscriptions();
 
     assert.throws(
-      () => push.registerPushSubscription(fixtureSubscription('http://web.push.apple.com/insecure')),
+      () => push.registerPushSubscription(userId, fixtureSubscription('http://web.push.apple.com/insecure')),
       httpStatus(400, /HTTPS/)
     );
     assert.throws(
-      () => push.registerPushSubscription(fixtureSubscription('https://evil.example/push')),
+      () => push.registerPushSubscription(userId, fixtureSubscription('https://evil.example/push')),
       httpStatus(400, /not supported/)
     );
     assert.throws(
-      () => push.registerPushSubscription({ endpoint: APPLE_1, keys: { p256dh: 'short', auth: 'short' } }),
+      () => push.registerPushSubscription(userId, { endpoint: APPLE_1, keys: { p256dh: 'short', auth: 'short' } }),
       httpStatus(400, /keys/)
     );
-    assert.throws(() => push.registerPushSubscription(null), httpStatus(400, /valid push subscription/));
-    assert.equal(state.getState().pushSubscriptions.length, 0);
+    assert.throws(() => push.registerPushSubscription(userId, null), httpStatus(400, /valid push subscription/));
+    assert.equal(state.getState(userId).pushSubscriptions.length, 0);
 
     const appleKeys = browserKeys();
-    const first = push.registerPushSubscription(fixtureSubscription(APPLE_1, appleKeys));
+    const first = push.registerPushSubscription(userId, fixtureSubscription(APPLE_1, appleKeys));
     assert.deepEqual(first, { subscribed: true, updated: false, deviceCount: 1 });
-    const createdAt = state.getState().pushSubscriptions[0].createdAt;
-    assert.deepEqual(state.getState().pushSubscriptions[0].keys, appleKeys);
+    const createdAt = state.getState(userId).pushSubscriptions[0].createdAt;
+    assert.deepEqual(state.getState(userId).pushSubscriptions[0].keys, appleKeys);
 
-    const chrome = push.registerPushSubscription(fixtureSubscription(CHROME_1), {
+    const chrome = push.registerPushSubscription(userId, fixtureSubscription(CHROME_1), {
       userAgent: 'Fixture Browser/1.0',
     });
     assert.deepEqual(chrome, { subscribed: true, updated: false, deviceCount: 2 });
-    assert.equal(state.getState().pushSubscriptions.find((item) => item.endpoint === CHROME_1).userAgent, 'Fixture Browser/1.0');
+    assert.equal(
+      state.getState(userId).pushSubscriptions.find((item) => item.endpoint === CHROME_1).userAgent,
+      'Fixture Browser/1.0'
+    );
 
     const newAppleKeys = browserKeys();
-    const updated = push.registerPushSubscription(fixtureSubscription(APPLE_1, newAppleKeys), {
+    const updated = push.registerPushSubscription(userId, fixtureSubscription(APPLE_1, newAppleKeys), {
       userAgent: 'Fixture Browser/2.0',
     });
     assert.deepEqual(updated, { subscribed: true, updated: true, deviceCount: 2 });
-    const appleRecord = state.getState().pushSubscriptions.find((item) => item.endpoint === APPLE_1);
+    const appleRecord = state.getState(userId).pushSubscriptions.find((item) => item.endpoint === APPLE_1);
     assert.equal(appleRecord.createdAt, createdAt);
     assert.deepEqual(appleRecord.keys, newAppleKeys);
     assert.equal(appleRecord.userAgent, 'Fixture Browser/2.0');
 
     // A browser that rotated its endpoint can replace the old record in one request.
-    const replaced = push.registerPushSubscription(fixtureSubscription(CHROME_2), {
+    const replaced = push.registerPushSubscription(userId, fixtureSubscription(CHROME_2), {
       previousEndpoint: CHROME_1,
       userAgent: 'Fixture Browser/3.0',
     });
     assert.equal(replaced.updated, false);
     assert.equal(replaced.deviceCount, 2);
     assert.deepEqual(
-      state.getState().pushSubscriptions.map((item) => item.endpoint).sort(),
+      state.getState(userId).pushSubscriptions.map((item) => item.endpoint).sort(),
       [APPLE_1, CHROME_2].sort()
     );
-    assert.equal(push.getPushConfig().deviceCount, 2);
+    assert.equal(push.getPushConfig(userId).deviceCount, 2);
 
     // Chromium can return a numbered Google push host such as jmt17.google.com.
     const chromeJmt = push.registerPushSubscription(
+      userId,
       fixtureSubscription('https://jmt17.google.com/fcm/send/fixture-chrome-jmt')
     );
     assert.deepEqual(chromeJmt, { subscribed: true, updated: false, deviceCount: 3 });
@@ -149,21 +193,21 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
     const storedVapid = JSON.parse(fs.readFileSync(path.join(dataDir, 'vapid.json'), 'utf8'));
     assert.equal(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8').includes(storedVapid.privateKey), false);
 
-    resetSubscriptions(state);
+    resetSubscriptions();
     for (let i = 0; i < state.MAX_PUSH_SUBSCRIPTIONS + 2; i += 1) {
-      push.registerPushSubscription(fixtureSubscription(`https://web.push.apple.com/fixture-cap-${i}`));
+      push.registerPushSubscription(userId, fixtureSubscription(`https://web.push.apple.com/fixture-cap-${i}`));
     }
-    assert.equal(state.getState().pushSubscriptions.length, state.MAX_PUSH_SUBSCRIPTIONS);
-    assert.equal(push.getPushConfig().deviceCount, state.MAX_PUSH_SUBSCRIPTIONS);
+    assert.equal(state.getState(userId).pushSubscriptions.length, state.MAX_PUSH_SUBSCRIPTIONS);
+    assert.equal(push.getPushConfig(userId).deviceCount, state.MAX_PUSH_SUBSCRIPTIONS);
 
-    const removed = push.removePushSubscription('https://web.push.apple.com/fixture-cap-11');
+    const removed = push.removePushSubscription(userId, 'https://web.push.apple.com/fixture-cap-11');
     assert.deepEqual(removed, { removed: true, deviceCount: state.MAX_PUSH_SUBSCRIPTIONS - 1 });
-    assert.throws(() => push.removePushSubscription(''), httpStatus(400, /endpoint/));
-    resetSubscriptions(state);
+    assert.throws(() => push.removePushSubscription(userId, ''), httpStatus(400, /endpoint/));
+    resetSubscriptions();
   });
 
   await t.test('builds a real VAPID-signed aes128gcm request for an Apple push endpoint', () => {
-    const config = push.getPushConfig();
+    const config = push.getPushConfig(userId);
     const subscription = fixtureSubscription(APPLE_1);
     const details = webpush.generateRequestDetails(
       { endpoint: subscription.endpoint, keys: subscription.keys },
@@ -196,10 +240,10 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
     assert.ok(claims.exp <= nowSeconds + 24 * 60 * 60 + 5);
   });
 
-  await t.test('sendTestPush delivers to every registered device and records success', async () => {
-    resetSubscriptions(state);
-    push.registerPushSubscription(fixtureSubscription(APPLE_2));
-    push.registerPushSubscription(fixtureSubscription(CHROME_1));
+  await t.test('sendTestPush delivers to every registered device of the user and records success', async () => {
+    resetSubscriptions();
+    push.registerPushSubscription(userId, fixtureSubscription(APPLE_2));
+    push.registerPushSubscription(userId, fixtureSubscription(CHROME_1));
 
     const calls = [];
     push.__setPushTransportForTests(async (subscription, payload, options) => {
@@ -208,7 +252,7 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
     });
 
     try {
-      const result = await push.sendTestPush();
+      const result = await push.sendTestPush(userId);
       assert.deepEqual(result, { sent: 2, failed: 0, removed: 0, total: 2 });
       assert.equal(calls.length, 2);
       assert.deepEqual(calls.map((call) => call.subscription.endpoint).sort(), [APPLE_2, CHROME_1].sort());
@@ -224,7 +268,7 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
         assert.equal(typeof call.payload.timestamp, 'number');
         assert.deepEqual(call.options, { TTL: 21600, urgency: 'high', timeout: 10000 });
       }
-      for (const subscription of state.getState().pushSubscriptions) {
+      for (const subscription of state.getState(userId).pushSubscriptions) {
         assert.equal(typeof subscription.lastSuccessAt, 'number');
         assert.equal(subscription.lastError, null);
       }
@@ -234,9 +278,9 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
   });
 
   await t.test('sendTestPush removes gone subscriptions (410) and keeps temporary failures registered', async () => {
-    resetSubscriptions(state);
-    push.registerPushSubscription(fixtureSubscription(APPLE_1));
-    push.registerPushSubscription(fixtureSubscription(CHROME_1));
+    resetSubscriptions();
+    push.registerPushSubscription(userId, fixtureSubscription(APPLE_1));
+    push.registerPushSubscription(userId, fixtureSubscription(CHROME_1));
 
     push.__setPushTransportForTests(async (subscription) => {
       if (subscription.endpoint === APPLE_1) {
@@ -247,20 +291,20 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
       return { statusCode: 201 };
     });
     try {
-      const result = await push.sendTestPush();
+      const result = await push.sendTestPush(userId);
       assert.deepEqual(result, { sent: 1, failed: 0, removed: 1, total: 2 });
       assert.deepEqual(
-        state.getState().pushSubscriptions.map((item) => item.endpoint),
+        state.getState(userId).pushSubscriptions.map((item) => item.endpoint),
         [CHROME_1]
       );
-      assert.equal(typeof state.getState().pushSubscriptions[0].lastSuccessAt, 'number');
+      assert.equal(typeof state.getState(userId).pushSubscriptions[0].lastSuccessAt, 'number');
     } finally {
       push.__setPushTransportForTests(null);
     }
 
-    resetSubscriptions(state);
-    push.registerPushSubscription(fixtureSubscription(APPLE_2));
-    push.registerPushSubscription(fixtureSubscription(CHROME_2));
+    resetSubscriptions();
+    push.registerPushSubscription(userId, fixtureSubscription(APPLE_2));
+    push.registerPushSubscription(userId, fixtureSubscription(CHROME_2));
     push.__setPushTransportForTests(async () => {
       const err = new Error('push service unavailable');
       err.statusCode = 503;
@@ -268,10 +312,10 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
     });
     try {
       await assert.rejects(
-        () => push.sendTestPush(),
+        () => push.sendTestPush(userId),
         httpStatus(502, /Could not send the test notification\. HTTP 503: push service unavailable/)
       );
-      const remaining = state.getState().pushSubscriptions;
+      const remaining = state.getState(userId).pushSubscriptions;
       assert.equal(remaining.length, 2);
       for (const subscription of remaining) {
         assert.equal(subscription.lastError, 'HTTP 503: push service unavailable');
@@ -281,42 +325,15 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
       push.__setPushTransportForTests(null);
     }
 
-    resetSubscriptions(state);
-    await assert.rejects(() => push.sendTestPush(), httpStatus(400, /No devices are registered/));
+    resetSubscriptions();
+    await assert.rejects(() => push.sendTestPush(userId), httpStatus(400, /No devices are registered/));
   });
 
   await t.test('runAlertCheck saves the triggered alert and sends the web push payload', async () => {
-    resetSubscriptions(state);
-    push.registerPushSubscription(fixtureSubscription(APPLE_1));
-    state.mutateState((draft) => {
-      draft.watchlist = ['AAPL'];
-      draft.notifications = [];
-      draft.alerts = [
-        {
-          id: 'alert-fixture-1',
-          symbol: 'AAPL',
-          type: 'price_above',
-          value: 330,
-          active: true,
-          createdAt: Date.now() - 1000,
-          triggeredAt: null,
-          triggerCount: 0,
-          lastSignal: null,
-          lastScore: null,
-          lastPrice: null,
-          lastChangePercent: null,
-        },
-      ];
-    });
-
-    const chartFixture = fs.readFileSync(path.join(FIXTURE_DIR, 'chart-aapl-1d.json'), 'utf8');
-    globalThis.fetch = async (input) => {
-      const url = new URL(typeof input === 'string' ? input : input.url);
-      if (url.hostname === 'query1.finance.yahoo.com' && url.pathname === '/v8/finance/chart/AAPL') {
-        return new Response(chartFixture, { status: 200, headers: { 'content-type': 'application/json' } });
-      }
-      throw new Error(`Unexpected fetch in alert test: ${url.href}`);
-    };
+    resetSubscriptions();
+    push.registerPushSubscription(userId, fixtureSubscription(APPLE_1));
+    setUserAlert(userId, alertFixture('alert-fixture-1'));
+    useChartFixture();
 
     const calls = [];
     push.__setPushTransportForTests(async (subscription, payload, options) => {
@@ -326,7 +343,7 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
 
     try {
       const { runAlertCheck } = await import('../server/alerts.js');
-      const result = await runAlertCheck();
+      const result = await runAlertCheck({ userId });
 
       assert.equal(result.checked, 1);
       assert.equal(result.triggered.length, 1);
@@ -350,7 +367,7 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
       assert.equal(calls[0].payload.createdAt, notification.createdAt);
       assert.deepEqual(calls[0].options, { TTL: 21600, urgency: 'high', timeout: 10000 });
 
-      const after = state.getState();
+      const after = state.getState(userId);
       assert.equal(after.alerts[0].active, false);
       assert.equal(after.alerts[0].triggerCount, 1);
       assert.equal(after.notifications.length, 1);
@@ -359,11 +376,66 @@ test('Web push: VAPID, subscriptions, delivery, and alert checks', async (t) => 
       assert.equal(typeof after.pushSubscriptions[0].lastSuccessAt, 'number');
 
       const callsBeforeSecondCheck = calls.length;
-      const second = await runAlertCheck();
+      const second = await runAlertCheck({ userId });
       assert.equal(second.checked, 0);
       assert.equal(second.triggered.length, 0);
       assert.equal(second.push.skipped, true);
       assert.equal(calls.length, callsBeforeSecondCheck);
+    } finally {
+      push.__setPushTransportForTests(null);
+    }
+  });
+
+  await t.test('alert checker loops over all users and pushes only to each alert owner', async () => {
+    const bob = state.createUser({ email: 'bob-push@example.com', passwordHash: 'scrypt$fixture' });
+    const bobId = bob.id;
+
+    resetSubscriptions(userId);
+    resetSubscriptions(bobId);
+    push.registerPushSubscription(userId, fixtureSubscription(APPLE_1));
+    push.registerPushSubscription(bobId, fixtureSubscription(CHROME_1));
+
+    setUserAlert(userId, alertFixture('alert-owner-alice'));
+    setUserAlert(bobId, alertFixture('alert-owner-bob'));
+    useChartFixture();
+
+    const calls = [];
+    push.__setPushTransportForTests(async (subscription, payload, options) => {
+      calls.push({ subscription, payload: JSON.parse(payload), options });
+      return { statusCode: 201 };
+    });
+
+    try {
+      const { runAlertCheck } = await import('../server/alerts.js');
+      const result = await runAlertCheck();
+
+      assert.equal(result.checked, 2);
+      assert.equal(result.triggered.length, 2);
+      assert.deepEqual(result.push, { alerts: 2, sent: 2, failed: 0, removed: 0, skipped: false, errors: [] });
+      assert.equal(calls.length, 2);
+
+      const byEndpoint = new Map(calls.map((call) => [call.subscription.endpoint, call.payload]));
+      assert.equal(byEndpoint.get(APPLE_1).alertId, 'alert-owner-alice');
+      assert.equal(byEndpoint.get(APPLE_1).title, 'AAPL rose above $330.00');
+      assert.equal(byEndpoint.get(CHROME_1).alertId, 'alert-owner-bob');
+      assert.equal(byEndpoint.get(CHROME_1).title, 'AAPL rose above $330.00');
+
+      const aliceState = state.getState(userId);
+      const bobState = state.getState(bobId);
+      assert.deepEqual(aliceState.notifications.map((item) => item.alertId), ['alert-owner-alice']);
+      assert.deepEqual(bobState.notifications.map((item) => item.alertId), ['alert-owner-bob']);
+      assert.equal(aliceState.notifications.some((item) => item.alertId === 'alert-owner-bob'), false);
+      assert.equal(bobState.notifications.some((item) => item.alertId === 'alert-owner-alice'), false);
+      assert.equal(aliceState.alerts[0].active, false);
+      assert.equal(bobState.alerts[0].active, false);
+      assert.equal(typeof aliceState.pushSubscriptions[0].lastSuccessAt, 'number');
+      assert.equal(typeof bobState.pushSubscriptions[0].lastSuccessAt, 'number');
+
+      // A full check with no active alerts touches no devices.
+      const finalCheck = await runAlertCheck();
+      assert.equal(finalCheck.checked, 0);
+      assert.equal(finalCheck.push.skipped, true);
+      assert.equal(calls.length, 2);
     } finally {
       push.__setPushTransportForTests(null);
     }

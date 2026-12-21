@@ -11,7 +11,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { apiGet, apiSend, errorMessage } from '../api';
-import { AlertsBell, Brand } from '../components/Brand';
+import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { AddTickerSheet } from '../components/AddTickerSheet';
 import { Sparkline } from '../components/Sparkline';
 import { fmtClock, fmtNumber, fmtPercent, fmtPrice, toneClass } from '../format';
@@ -113,6 +113,7 @@ export default function WatchlistPage() {
             <span className="pulse-dot" aria-hidden="true" />
             {state || 'Connecting'}
           </span>
+          <AccountButton />
           <AlertsBell />
         </div>
       </header>

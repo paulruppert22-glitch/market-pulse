@@ -22,7 +22,7 @@ import {
 import { errorMessage } from '../api';
 import { useAlerts } from '../AlertsContext';
 import { AlertModal } from '../components/AlertModal';
-import { AlertsBell, Brand } from '../components/Brand';
+import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { alertTypeOption, describeAlertRule, fmtPercent, fmtPrice, fmtTimeAgo } from '../format';
 import { toast } from '../toast';
 import type { AlertRule, AppNotification } from '../types';
@@ -214,7 +214,10 @@ export default function AlertsPage() {
     <div className="page alerts-page">
       <header className="brand-bar">
         <Brand />
-        <AlertsBell />
+        <div className="brand-bar-right">
+          <AccountButton />
+          <AlertsBell />
+        </div>
       </header>
 
       <section className="page-head">

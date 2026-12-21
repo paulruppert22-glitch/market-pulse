@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { getState, mutateState } from './state.js';
+import { getState, listUsers, mutateState } from './state.js';
 import { getQuote, normalizeSymbol } from './yahoo.js';
 import { analyzeSymbol } from './analysis.js';
 import { sendAlertPushes } from './push.js';
@@ -52,13 +52,23 @@ function validateInput(input) {
   return { symbol, type, value };
 }
 
+function emptyCheckResult() {
+  return {
+    checked: 0,
+    triggered: [],
+    failed: [],
+    push: { alerts: 0, sent: 0, failed: 0, removed: 0, skipped: true, errors: [] },
+    at: Date.now(),
+  };
+}
+
 export function getAlertCheckMeta() {
   return { lastCheckedAt, intervalMs: ALERT_CHECK_INTERVAL_MS, running };
 }
 
-export async function createAlert(input) {
+export async function createAlert(userId, input) {
   const { symbol, type, value } = validateInput(input);
-  const state = getState();
+  const state = getState(userId);
   if (!state.watchlist.includes(symbol)) {
     throw httpError(400, `${symbol} is not in your watchlist. Add it to the watchlist first, then create an alert.`);
   }
@@ -94,7 +104,7 @@ export async function createAlert(input) {
     lastChangePercent: null,
   };
 
-  mutateState((state) => {
+  mutateState(userId, (state) => {
     state.alerts.unshift(alert);
   });
   return alert;
@@ -166,39 +176,46 @@ function shouldTrigger(alert, quote, analysis) {
 }
 
 /**
- * Checks every active alert once. Price and percent alerts fire once and become inactive.
+ * Checks active alerts once. With no userId, checks every user with active alerts (timer and CLI).
+ * With userId, checks only that user's alerts (API route and immediate check after a change).
+ * Price and percent alerts fire once and become inactive.
  * Signal-change alerts stay active and fire again on each later signal change.
- * Safe to call from the timer, API, or the standalone CLI script.
  */
-export async function runAlertCheck() {
+export async function runAlertCheck(options = {}) {
+  const scopedUserId = typeof options === 'string' ? options : options?.userId || null;
   if (running) {
     return {
+      ...emptyCheckResult(),
       skipped: true,
-      checked: 0,
-      triggered: [],
-      failed: [],
       push: { alerts: 0, sent: 0, failed: 0, removed: 0, skipped: true, errors: [] },
-      at: Date.now(),
     };
   }
   running = true;
   const startedAt = Date.now();
   try {
-    const activeAlerts = getState().alerts.filter((alert) => alert.active);
-    if (!activeAlerts.length) {
-      lastCheckedAt = Date.now();
-      return {
-        checked: 0,
-        triggered: [],
-        failed: [],
-        push: { alerts: 0, sent: 0, failed: 0, removed: 0, skipped: true, errors: [] },
-        at: lastCheckedAt,
-      };
+    const userIds = scopedUserId ? [scopedUserId] : listUsers().map((user) => user.id);
+    const activeAlerts = [];
+    for (const userId of userIds) {
+      let state;
+      try {
+        state = getState(userId);
+      } catch (err) {
+        if (scopedUserId) throw err;
+        continue;
+      }
+      for (const alert of state.alerts) {
+        if (alert.active) activeAlerts.push({ userId, alert });
+      }
     }
 
-    const symbols = Array.from(new Set(activeAlerts.map((alert) => alert.symbol)));
+    if (!activeAlerts.length) {
+      lastCheckedAt = Date.now();
+      return { ...emptyCheckResult(), at: lastCheckedAt };
+    }
+
+    const symbols = Array.from(new Set(activeAlerts.map((item) => item.alert.symbol)));
     const needAnalysis = new Set(
-      activeAlerts.filter((alert) => alert.type === 'signal_change').map((alert) => alert.symbol)
+      activeAlerts.filter((item) => item.alert.type === 'signal_change').map((item) => item.alert.symbol)
     );
     const quoteMap = new Map();
     const analysisMap = new Map();
@@ -222,49 +239,53 @@ export async function runAlertCheck() {
       })
     );
 
-    // Work out changes without touching shared state while network calls can be in flight.
-    const plans = new Map();
-    for (const alert of activeAlerts) {
+    // Work out changes without touching state while network calls can be in flight.
+    const plansByUser = new Map();
+    for (const { userId, alert } of activeAlerts) {
       const quote = quoteMap.get(alert.symbol) || null;
       const analysis = analysisMap.get(alert.symbol) || null;
       const outcome = shouldTrigger(alert, quote, analysis);
+      let plan = null;
       if (outcome.baseline && analysis) {
-        plans.set(alert.id, {
+        plan = {
           kind: 'baseline',
           fields: { lastSignal: analysis.signal, lastScore: analysis.score },
-        });
-        continue;
-      }
-      if (!outcome.triggered) continue;
-
-      const now = Date.now();
-      let fields;
-      let notificationInput;
-      if (alert.type === 'signal_change') {
-        fields = {
-          lastSignal: outcome.extra.toSignal,
-          lastScore: outcome.extra.score,
-          lastPrice: outcome.extra.price,
-          triggeredAt: now,
-          triggerCount: (alert.triggerCount || 0) + 1,
         };
-        notificationInput = buildNotification(alert, quote, now, outcome.extra);
-      } else {
-        fields = {
-          active: false,
-          triggeredAt: now,
-          triggerCount: (alert.triggerCount || 0) + 1,
-          lastPrice: quote.price,
-          lastChangePercent: quote.changePercent,
-        };
-        notificationInput = buildNotification(alert, quote, now);
+      } else if (outcome.triggered) {
+        const now = Date.now();
+        let fields;
+        let notificationInput;
+        if (alert.type === 'signal_change') {
+          fields = {
+            lastSignal: outcome.extra.toSignal,
+            lastScore: outcome.extra.score,
+            lastPrice: outcome.extra.price,
+            triggeredAt: now,
+            triggerCount: (alert.triggerCount || 0) + 1,
+          };
+          notificationInput = buildNotification(alert, quote, now, outcome.extra);
+        } else {
+          fields = {
+            active: false,
+            triggeredAt: now,
+            triggerCount: (alert.triggerCount || 0) + 1,
+            lastPrice: quote.price,
+            lastChangePercent: quote.changePercent,
+          };
+          notificationInput = buildNotification(alert, quote, now);
+        }
+        plan = { kind: 'trigger', fields, notificationInput };
       }
-      plans.set(alert.id, { kind: 'trigger', fields, notificationInput });
+      if (!plan) continue;
+      if (!plansByUser.has(userId)) plansByUser.set(userId, new Map());
+      plansByUser.get(userId).set(alert.id, plan);
     }
 
     const triggered = [];
-    if (plans.size > 0) {
-      mutateState((state) => {
+    const triggeredByUser = new Map();
+    for (const [userId, plans] of plansByUser) {
+      const userTriggered = [];
+      mutateState(userId, (state) => {
         for (const stateAlert of state.alerts) {
           const plan = plans.get(stateAlert.id);
           if (!plan) continue;
@@ -286,7 +307,7 @@ export async function runAlertCheck() {
             meta: plan.notificationInput.meta,
           };
           state.notifications.unshift(notification);
-          triggered.push({
+          const item = {
             id: notification.id,
             alertId: notification.alertId,
             symbol: notification.symbol,
@@ -294,12 +315,16 @@ export async function runAlertCheck() {
             title: notification.title,
             body: notification.body,
             createdAt: notification.createdAt,
-          });
+          };
+          userTriggered.push(item);
+          triggered.push(item);
         }
       });
+      if (userTriggered.length) triggeredByUser.set(userId, userTriggered);
     }
 
     // Web push runs after the trigger is saved, so a slow or failed push service never loses the alert.
+    // Each user's notifications go only to that user's registered devices.
     let push = {
       alerts: triggered.length,
       sent: 0,
@@ -309,21 +334,32 @@ export async function runAlertCheck() {
       errors: [],
     };
     if (triggered.length) {
-      try {
-        push = await sendAlertPushes(triggered);
-        if (push.errors?.length) {
-          console.warn(`[push] Alert push delivery had errors: ${push.errors[0]}`);
+      const results = [];
+      for (const [userId, items] of triggeredByUser) {
+        try {
+          results.push(await sendAlertPushes(userId, items));
+        } catch (err) {
+          console.warn(`[push] Could not send alert push messages: ${err.message}`);
+          results.push({
+            alerts: items.length,
+            sent: 0,
+            failed: items.length,
+            removed: 0,
+            skipped: false,
+            errors: [err.message],
+          });
         }
-      } catch (err) {
-        console.warn(`[push] Could not send alert push messages: ${err.message}`);
-        push = {
-          alerts: triggered.length,
-          sent: 0,
-          failed: triggered.length,
-          removed: 0,
-          skipped: false,
-          errors: [err.message],
-        };
+      }
+      push = {
+        alerts: triggered.length,
+        sent: results.reduce((sum, result) => sum + result.sent, 0),
+        failed: results.reduce((sum, result) => sum + result.failed, 0),
+        removed: results.reduce((sum, result) => sum + result.removed, 0),
+        skipped: results.every((result) => result.skipped),
+        errors: results.flatMap((result) => result.errors || []),
+      };
+      if (push.errors.length) {
+        console.warn(`[push] Alert push delivery had errors: ${push.errors[0]}`);
       }
     }
 
@@ -341,8 +377,8 @@ export async function runAlertCheck() {
   }
 }
 
-export async function resetAlert(id) {
-  const existing = getState().alerts.find((alert) => alert.id === id);
+export async function resetAlert(userId, id) {
+  const existing = getState(userId).alerts.find((alert) => alert.id === id);
   if (!existing) throw httpError(404, 'Alert not found.');
 
   let baseline = {};
@@ -355,7 +391,7 @@ export async function resetAlert(id) {
     }
   }
 
-  return mutateState((state) => {
+  return mutateState(userId, (state) => {
     const alert = state.alerts.find((item) => item.id === id);
     if (!alert) throw httpError(404, 'Alert not found.');
     alert.active = true;
@@ -365,8 +401,8 @@ export async function resetAlert(id) {
   });
 }
 
-export function deleteAlert(id) {
-  return mutateState((state) => {
+export function deleteAlert(userId, id) {
+  return mutateState(userId, (state) => {
     const index = state.alerts.findIndex((alert) => alert.id === id);
     if (index === -1) throw httpError(404, 'Alert not found.');
     state.alerts.splice(index, 1);
@@ -374,8 +410,8 @@ export function deleteAlert(id) {
   });
 }
 
-export function markNotificationsRead(id = null) {
-  return mutateState((state) => {
+export function markNotificationsRead(userId, id = null) {
+  return mutateState(userId, (state) => {
     if (id) {
       const item = state.notifications.find((notification) => notification.id === id);
       if (item) item.read = true;

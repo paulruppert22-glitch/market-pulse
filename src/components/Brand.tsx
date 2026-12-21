@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell } from 'lucide-react';
+import { Bell, UserRound } from 'lucide-react';
 import { useAlerts } from '../AlertsContext';
+import { useAuth } from '../AuthContext';
 
 export function BrandMark({ size = 34 }: { size?: number }) {
   const rawId = useId();
@@ -39,6 +40,16 @@ export function Brand() {
       <span className="brand-text">
         Market<span>Pulse</span>
       </span>
+    </Link>
+  );
+}
+
+export function AccountButton() {
+  const { user } = useAuth();
+  const label = user ? `Account: ${user.email}` : 'Account';
+  return (
+    <Link to="/account" className="icon-btn account-btn" aria-label={label} title={user?.email}>
+      <UserRound size={19} strokeWidth={1.9} />
     </Link>
   );
 }

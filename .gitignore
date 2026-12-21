@@ -1,6 +1,7 @@
 node_modules
 dist
 data/state.json
+data/state.v1.json
 data/vapid.json
 data/*.tmp
 .env

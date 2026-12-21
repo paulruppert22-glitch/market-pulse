@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiSend, errorMessage } from '../api';
 import { AlertModal } from '../components/AlertModal';
-import { AlertsBell } from '../components/Brand';
+import { AccountButton, AlertsBell } from '../components/Brand';
 import { NewsCard } from '../components/NewsCard';
 import { PriceChart } from '../components/PriceChart';
 import { ScoreRing } from '../components/ScoreRing';
@@ -310,7 +310,10 @@ function StockPageContent({ symbol }: { symbol: string }) {
           <ChevronLeft size={20} />
           <span>Watchlist</span>
         </Link>
-        <AlertsBell />
+        <div className="brand-bar-right">
+          <AccountButton />
+          <AlertsBell />
+        </div>
       </div>
 
       {overviewLoading && !overview ? (

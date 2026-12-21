@@ -1,9 +1,12 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AlertsProvider } from './AlertsContext';
+import { AuthProvider, useAuth } from './AuthContext';
 import { BottomNav } from './components/BottomNav';
+import AccountPage from './pages/AccountPage';
 import AlertsPage from './pages/AlertsPage';
 import AnalysisPage from './pages/AnalysisPage';
+import AuthScreen, { AuthSplash } from './pages/AuthScreen';
 import NewsPage from './pages/NewsPage';
 import StockPage from './pages/StockPage';
 import WatchlistPage from './pages/WatchlistPage';
@@ -17,27 +20,43 @@ function ScrollToTop() {
   return null;
 }
 
+function SignedInApp({ userId }: { userId: string }) {
+  return (
+    <AlertsProvider key={userId}>
+      <ScrollToTop />
+      <div className="app-shell">
+        <div className="ambient" aria-hidden="true" />
+        <main className="app-main">
+          <Routes>
+            <Route path="/" element={<WatchlistPage />} />
+            <Route path="/stock/:symbol" element={<StockPage />} />
+            <Route path="/news" element={<NewsPage />} />
+            <Route path="/alerts" element={<AlertsPage />} />
+            <Route path="/analysis" element={<AnalysisPage />} />
+            <Route path="/account" element={<AccountPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
+        <BottomNav />
+        <ToastHost />
+      </div>
+    </AlertsProvider>
+  );
+}
+
+function AuthGate() {
+  const { user, loading } = useAuth();
+  if (loading) return <AuthSplash />;
+  if (!user) return <AuthScreen />;
+  return <SignedInApp userId={user.id} />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
-      <AlertsProvider>
-        <ScrollToTop />
-        <div className="app-shell">
-          <div className="ambient" aria-hidden="true" />
-          <main className="app-main">
-            <Routes>
-              <Route path="/" element={<WatchlistPage />} />
-              <Route path="/stock/:symbol" element={<StockPage />} />
-              <Route path="/news" element={<NewsPage />} />
-              <Route path="/alerts" element={<AlertsPage />} />
-              <Route path="/analysis" element={<AnalysisPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-          <BottomNav />
-          <ToastHost />
-        </div>
-      </AlertsProvider>
+      <AuthProvider>
+        <AuthGate />
+      </AuthProvider>
     </BrowserRouter>
   );
 }

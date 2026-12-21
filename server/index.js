@@ -15,6 +15,18 @@ import { analyzeSymbol } from './analysis.js';
 import { getMarketNews, getNewsForSymbols, getPerStockNews } from './news.js';
 import { getDataDir, getState, mutateState } from './state.js';
 import {
+  attachSession,
+  checkAuthRateLimit,
+  clearSessionCookie,
+  endSession,
+  loginUser,
+  normalizeEmail,
+  registerUser,
+  requireAuth,
+  setSessionCookie,
+  startSession,
+} from './auth.js';
+import {
   ALERT_CHECK_INTERVAL_MS,
   createAlert,
   deleteAlert,
@@ -25,6 +37,7 @@ import {
 } from './alerts.js';
 import {
   getPushConfig,
+  getTotalPushDeviceCount,
   initializePush,
   registerPushSubscription,
   removePushSubscription,
@@ -132,7 +145,7 @@ function buildShareMetaTags(req) {
   return tags.join('\n    ');
 }
 
-const app = express();
+export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '32kb' }));
@@ -198,6 +211,14 @@ function parseSymbolsList(raw) {
   return out;
 }
 
+function rejectRateLimited(res, limit) {
+  res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+  return res.status(429).json({ error: 'Too many attempts. Wait 15 minutes and try again.' });
+}
+
+// Every API request can read the session cookie. Only /api/auth/* and /api/health work without it.
+app.use('/api', attachSession);
+
 // ---------- Health ----------
 app.get('/api/health', (req, res) => {
   const push = getPushConfig();
@@ -206,15 +227,57 @@ app.get('/api/health', (req, res) => {
     name: 'Market Pulse',
     time: Date.now(),
     alertChecker: getAlertCheckMeta(),
-    push: { enabled: push.enabled, deviceCount: push.deviceCount },
+    push: { enabled: push.enabled },
   });
 });
+
+// ---------- Accounts and sessions ----------
+app.post(
+  '/api/auth/register',
+  asyncRoute(async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const limit = checkAuthRateLimit(req, email);
+    if (!limit.allowed) return rejectRateLimited(res, limit);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const user = await registerUser(email, password);
+    const session = startSession(user.id);
+    setSessionCookie(req, res, session.token, { expiresAt: session.expiresAt });
+    return res.status(201).json({ user });
+  })
+);
+
+app.post(
+  '/api/auth/login',
+  asyncRoute(async (req, res) => {
+    const email = normalizeEmail(req.body?.email);
+    const limit = checkAuthRateLimit(req, email);
+    if (!limit.allowed) return rejectRateLimited(res, limit);
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const user = await loginUser(email, password);
+    const session = startSession(user.id);
+    setSessionCookie(req, res, session.token, { expiresAt: session.expiresAt });
+    return res.json({ user });
+  })
+);
+
+app.post('/api/auth/logout', (req, res) => {
+  if (req.sessionToken) endSession(req.sessionToken);
+  clearSessionCookie(req, res);
+  res.json({ ok: true });
+});
+
+app.get('/api/auth/session', (req, res) => {
+  res.json({ user: req.user || null });
+});
+
+// All other API routes need a signed-in user.
+app.use('/api', requireAuth);
 
 // ---------- Watchlist ----------
 app.get(
   '/api/watchlist',
   asyncRoute(async (req, res) => {
-    const symbols = [...getState().watchlist];
+    const symbols = [...getState(req.user.id).watchlist];
     const indexSymbols = INDICES.map((index) => index.symbol);
     const { quotes: quoteMap, errors } = await getQuotes([...symbols, ...indexSymbols]);
     const quotes = symbols.map((symbol) => quoteMap.get(symbol)).filter(Boolean);
@@ -250,7 +313,7 @@ app.post(
   '/api/watchlist',
   asyncRoute(async (req, res) => {
     const symbol = parseSymbolParam(req.body?.symbol);
-    const state = getState();
+    const state = getState(req.user.id);
     if (state.watchlist.includes(symbol)) {
       return res.json({ added: false, alreadyExists: true, symbols: [...state.watchlist] });
     }
@@ -271,7 +334,7 @@ app.post(
       wrapped.status = looksNotFound(err.message) ? 404 : 502;
       throw wrapped;
     }
-    const symbols = mutateState((draft) => {
+    const symbols = mutateState(req.user.id, (draft) => {
       if (!draft.watchlist.includes(symbol)) draft.watchlist.push(symbol);
       return [...draft.watchlist];
     });
@@ -283,7 +346,7 @@ app.delete(
   '/api/watchlist/:symbol',
   asyncRoute(async (req, res) => {
     const symbol = parseSymbolParam(req.params.symbol);
-    const result = mutateState((state) => {
+    const result = mutateState(req.user.id, (state) => {
       const before = state.watchlist.length;
       state.watchlist = state.watchlist.filter((item) => item !== symbol);
       return { removed: state.watchlist.length !== before, symbols: [...state.watchlist] };
@@ -342,7 +405,7 @@ app.get(
     const symbol = parseSymbolParam(req.params.symbol);
     try {
       const overview = await getOverview(symbol);
-      res.json({ ...overview, inWatchlist: getState().watchlist.includes(overview.symbol) });
+      res.json({ ...overview, inWatchlist: getState(req.user.id).watchlist.includes(overview.symbol) });
     } catch (err) {
       const wrapped = new Error(
         looksNotFound(err.message)
@@ -395,7 +458,7 @@ app.get(
     if (typeof req.query.symbols === 'string' && req.query.symbols.trim()) {
       symbols = parseSymbolsList(req.query.symbols).slice(0, 15);
     } else {
-      symbols = [...getState().watchlist].slice(0, 15);
+      symbols = [...getState(req.user.id).watchlist].slice(0, 15);
     }
     const settled = await Promise.allSettled(symbols.map((symbol) => analyzeSymbol(symbol)));
     const analyses = [];
@@ -435,7 +498,7 @@ app.get(
     }
 
     if (scope === 'watchlist') {
-      const symbols = [...getState().watchlist].slice(0, 12);
+      const symbols = [...getState(req.user.id).watchlist].slice(0, 12);
       if (!symbols.length) {
         return res.json({ scope: 'watchlist', symbols: [], items: [], failed: [], updatedAt: Date.now() });
       }
@@ -456,7 +519,8 @@ app.get(
 
 // ---------- Alerts and notifications ----------
 app.get('/api/alerts', (req, res) => {
-  const state = getState();
+  const userId = req.user.id;
+  const state = getState(userId);
   const alerts = [...state.alerts].sort(
     (a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)) || b.createdAt - a.createdAt
   );
@@ -465,7 +529,7 @@ app.get('/api/alerts', (req, res) => {
     notifications: state.notifications,
     unreadCount: state.notifications.filter((item) => !item.read).length,
     meta: getAlertCheckMeta(),
-    push: getPushConfig(),
+    push: getPushConfig(userId),
     serverTime: Date.now(),
   });
 });
@@ -473,17 +537,17 @@ app.get('/api/alerts', (req, res) => {
 app.post(
   '/api/alerts',
   asyncRoute(async (req, res) => {
-    const alert = await createAlert(req.body || {});
+    const alert = await createAlert(req.user.id, req.body || {});
     res.status(201).json({ alert });
     // Evaluate right away in the background so clear-cut conditions fire without waiting for the timer.
-    runAlertCheck().catch((err) => console.warn(`[alerts] immediate check failed: ${err.message}`));
+    runAlertCheck({ userId: req.user.id }).catch((err) => console.warn(`[alerts] immediate check failed: ${err.message}`));
   })
 );
 
 app.post(
   '/api/alerts/check',
   asyncRoute(async (req, res) => {
-    const result = await runAlertCheck();
+    const result = await runAlertCheck({ userId: req.user.id });
     res.json(result);
   })
 );
@@ -491,28 +555,28 @@ app.post(
 app.post(
   '/api/alerts/:id/reset',
   asyncRoute(async (req, res) => {
-    const alert = await resetAlert(req.params.id);
+    const alert = await resetAlert(req.user.id, req.params.id);
     res.json({ alert });
-    runAlertCheck().catch((err) => console.warn(`[alerts] check after reset failed: ${err.message}`));
+    runAlertCheck({ userId: req.user.id }).catch((err) => console.warn(`[alerts] check after reset failed: ${err.message}`));
   })
 );
 
 app.delete(
   '/api/alerts/:id',
   asyncRoute(async (req, res) => {
-    res.json(deleteAlert(req.params.id));
+    res.json(deleteAlert(req.user.id, req.params.id));
   })
 );
 
 app.post('/api/notifications/read', (req, res) => {
   const id = typeof req.body?.id === 'string' && req.body.id ? req.body.id : null;
-  const result = markNotificationsRead(id);
+  const result = markNotificationsRead(req.user.id, id);
   res.json(result);
 });
 
 // ---------- Web push subscriptions ----------
 app.get('/api/push/config', (req, res) => {
-  res.json(getPushConfig());
+  res.json(getPushConfig(req.user.id));
 });
 
 app.post(
@@ -520,7 +584,7 @@ app.post(
   asyncRoute(async (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const subscription = body.subscription && typeof body.subscription === 'object' ? body.subscription : body;
-    const result = registerPushSubscription(subscription, {
+    const result = registerPushSubscription(req.user.id, subscription, {
       previousEndpoint: typeof body.previousEndpoint === 'string' ? body.previousEndpoint : null,
       userAgent: typeof req.get('user-agent') === 'string' ? req.get('user-agent') : '',
     });
@@ -532,14 +596,14 @@ app.delete(
   '/api/push/subscribe',
   asyncRoute(async (req, res) => {
     const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : '';
-    res.json(removePushSubscription(endpoint));
+    res.json(removePushSubscription(req.user.id, endpoint));
   })
 );
 
 app.post(
   '/api/push/test',
   asyncRoute(async (req, res) => {
-    const result = await sendTestPush();
+    const result = await sendTestPush(req.user.id);
     res.json(result);
   })
 );
@@ -618,24 +682,30 @@ function startAlertTimer() {
 }
 
 const pushStartup = initializePush();
-if (pushStartup.enabled) {
-  console.log(
-    `[push] Web push ready (VAPID keys from ${pushStartup.source}). Registered devices: ${getState().pushSubscriptions.length}.`
-  );
+
+export function startServer({ port = PORT, host = HOST } = {}) {
+  if (pushStartup.enabled) {
+    console.log(
+      `[push] Web push ready (VAPID keys from ${pushStartup.source}). Registered devices: ${getTotalPushDeviceCount()}.`
+    );
+  }
+  const server = app.listen(port, host, () => {
+    console.log(`Market Pulse server listening on ${host}:${port} (${IS_PRODUCTION ? 'production' : 'development'}).`);
+    console.log(`Data directory: ${getDataDir()}`);
+    console.log(`Alert checker runs every ${Math.round(ALERT_CHECK_INTERVAL_MS / 1000)} seconds.`);
+    startAlertTimer();
+  });
+
+  function shutdown(signal) {
+    console.log(`Received ${signal}. Shutting down.`);
+    if (alertTimer) clearInterval(alertTimer);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  }
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  return server;
 }
 
-const server = app.listen(PORT, HOST, () => {
-  console.log(`Market Pulse server listening on ${HOST}:${PORT} (${IS_PRODUCTION ? 'production' : 'development'}).`);
-  console.log(`Data directory: ${getDataDir()}`);
-  console.log(`Alert checker runs every ${Math.round(ALERT_CHECK_INTERVAL_MS / 1000)} seconds.`);
-  startAlertTimer();
-});
-
-function shutdown(signal) {
-  console.log(`Received ${signal}. Shutting down.`);
-  if (alertTimer) clearInterval(alertTimer);
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 3000).unref();
-}
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) startServer();

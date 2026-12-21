@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import webpush from 'web-push';
-import { getDataDir, getState, MAX_PUSH_SUBSCRIPTIONS, mutateState } from './state.js';
+import { getDataDir, getState, listUsers, MAX_PUSH_SUBSCRIPTIONS, mutateState } from './state.js';
 
 const PUSH_TTL_SECONDS = 6 * 60 * 60;
 const PUSH_TIMEOUT_MS = 10 * 1000;
@@ -126,14 +126,18 @@ function requireVapid() {
   return vapid;
 }
 
-export function getPushConfig() {
+export function getPushConfig(userId) {
   initializePush();
-  const state = getState();
+  const state = userId ? getState(userId) : null;
   return {
     enabled: Boolean(vapid),
     publicKey: vapid?.publicKey || null,
-    deviceCount: state.pushSubscriptions.length,
+    deviceCount: state ? state.pushSubscriptions.length : 0,
   };
+}
+
+export function getTotalPushDeviceCount() {
+  return listUsers().reduce((sum, user) => sum + getState(user.id).pushSubscriptions.length, 0);
 }
 
 function isAllowedPushEndpoint(url) {
@@ -178,7 +182,7 @@ function validatePushSubscription(input) {
   return { endpoint, keys: { p256dh, auth }, expirationTime };
 }
 
-export function registerPushSubscription(input, { previousEndpoint = null, userAgent = '' } = {}) {
+export function registerPushSubscription(userId, input, { previousEndpoint = null, userAgent = '' } = {}) {
   requireVapid();
   const subscription = validatePushSubscription(input);
   const now = Date.now();
@@ -186,7 +190,19 @@ export function registerPushSubscription(input, { previousEndpoint = null, userA
     typeof previousEndpoint === 'string' && previousEndpoint.length <= 4096 ? previousEndpoint.trim() : '';
   const cleanUserAgent = typeof userAgent === 'string' ? userAgent.slice(0, 300) : '';
 
-  return mutateState((state) => {
+  // A browser push endpoint belongs to one account at a time. When a different user signs in
+  // on the same device and turns on push, move the endpoint to that user.
+  for (const other of listUsers()) {
+    if (other.id === userId) continue;
+    const otherState = getState(other.id);
+    if (otherState.pushSubscriptions.some((item) => item.endpoint === subscription.endpoint)) {
+      mutateState(other.id, (draft) => {
+        draft.pushSubscriptions = draft.pushSubscriptions.filter((item) => item.endpoint !== subscription.endpoint);
+      });
+    }
+  }
+
+  return mutateState(userId, (state) => {
     const existing = state.pushSubscriptions.find((item) => item.endpoint === subscription.endpoint) || null;
     const record = {
       endpoint: subscription.endpoint,
@@ -214,10 +230,10 @@ export function registerPushSubscription(input, { previousEndpoint = null, userA
   });
 }
 
-export function removePushSubscription(endpoint) {
+export function removePushSubscription(userId, endpoint) {
   const clean = typeof endpoint === 'string' ? endpoint.trim() : '';
   if (!clean) throw httpError(400, 'A push subscription endpoint is required.');
-  return mutateState((state) => {
+  return mutateState(userId, (state) => {
     const before = state.pushSubscriptions.length;
     state.pushSubscriptions = state.pushSubscriptions.filter((item) => item.endpoint !== clean);
     return {
@@ -241,9 +257,9 @@ function deliver(subscription, payload, options) {
  * Sends one JSON payload to every registered device. Subscriptions that the push service
  * reports as gone (HTTP 404 or 410) are removed. Other failures stay registered and are recorded.
  */
-export async function sendWebPush(payload, { urgency = 'high', ttlSeconds = PUSH_TTL_SECONDS } = {}) {
+export async function sendWebPush(userId, payload, { urgency = 'high', ttlSeconds = PUSH_TTL_SECONDS } = {}) {
   initializePush();
-  const snapshot = getState().pushSubscriptions.map((item) => ({
+  const snapshot = getState(userId).pushSubscriptions.map((item) => ({
     endpoint: item.endpoint,
     keys: { p256dh: item.keys.p256dh, auth: item.keys.auth },
   }));
@@ -298,7 +314,7 @@ export async function sendWebPush(payload, { urgency = 'high', ttlSeconds = PUSH
     }
   }
 
-  mutateState((state) => {
+  mutateState(userId, (state) => {
     state.pushSubscriptions = state.pushSubscriptions.filter((item) => !gone.has(item.endpoint));
     for (const item of state.pushSubscriptions) {
       if (succeeded.has(item.endpoint)) {
@@ -324,14 +340,14 @@ export async function sendWebPush(payload, { urgency = 'high', ttlSeconds = PUSH
   };
 }
 
-export async function sendAlertPushes(notifications) {
+export async function sendAlertPushes(userId, notifications) {
   const list = Array.isArray(notifications) ? notifications.filter((item) => item && item.title) : [];
   if (!list.length) {
     return { alerts: 0, sent: 0, failed: 0, removed: 0, skipped: true, errors: [] };
   }
   const results = await Promise.all(
     list.map((item) =>
-      sendWebPush({
+      sendWebPush(userId, {
         title: item.title,
         body: item.body || '',
         icon: '/icons/icon-192.png',
@@ -357,12 +373,12 @@ export async function sendAlertPushes(notifications) {
   };
 }
 
-export async function sendTestPush() {
+export async function sendTestPush(userId) {
   requireVapid();
-  if (!getState().pushSubscriptions.length) {
+  if (!getState(userId).pushSubscriptions.length) {
     throw httpError(400, 'No devices are registered for push notifications yet. Turn on notifications on your phone first.');
   }
-  const result = await sendWebPush({
+  const result = await sendWebPush(userId, {
     title: 'Market Pulse test notification',
     body: 'Web push is working. Alerts will reach this device even when Market Pulse is closed.',
     icon: '/icons/icon-192.png',

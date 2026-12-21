@@ -51,6 +51,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } finally {
     window.clearTimeout(timer);
   }
+  if (res.status === 401 && !path.startsWith('/api/auth/')) {
+    window.dispatchEvent(new Event('market-pulse-auth-expired'));
+  }
   return parseResponse<T>(res);
 }
 
