@@ -148,6 +148,107 @@ export function copyHolding(holding) {
 }
 
 /**
+ * Groups the portfolio rows of each symbol into one position for the stock page.
+ * It uses the same row values as the Portfolio tab, so a position adds up its lots exactly.
+ */
+export function buildSymbolPositions(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const order = [];
+  const bySymbol = new Map();
+
+  for (const row of list) {
+    let acc = bySymbol.get(row.symbol);
+    if (!acc) {
+      acc = {
+        symbol: row.symbol,
+        name: row.name || row.symbol,
+        currency: row.currency || 'USD',
+        lots: 0,
+        quantity: 0,
+        invested: 0,
+        pricedLots: 0,
+        currentValue: 0,
+        todayChange: 0,
+        todayBase: 0,
+        todayMissing: 0,
+        price: null,
+        previousClose: null,
+        source: null,
+      };
+      bySymbol.set(row.symbol, acc);
+      order.push(row.symbol);
+    }
+    acc.lots += 1;
+    acc.quantity += row.quantity;
+    acc.invested += row.quantity * row.buyPrice;
+    if (row.priceAvailable) {
+      acc.pricedLots += 1;
+      acc.currentValue += row.currentValue;
+      acc.price = row.price;
+      acc.previousClose = row.previousClose;
+      acc.source = row.source || null;
+      if (row.todayChange !== null && row.previousClose !== null) {
+        acc.todayChange += row.todayChange;
+        acc.todayBase += row.quantity * row.previousClose;
+      } else {
+        acc.todayMissing += 1;
+      }
+    }
+  }
+
+  return order.map((symbol) => {
+    const acc = bySymbol.get(symbol);
+    const quantity = roundQuantity(acc.quantity);
+    const avgBuyPrice = acc.quantity > 0 ? acc.invested / acc.quantity : null;
+    const priceAvailable = acc.lots > 0 && acc.pricedLots === acc.lots && acc.price !== null;
+    if (!priceAvailable) {
+      return {
+        symbol: acc.symbol,
+        name: acc.name,
+        lots: acc.lots,
+        quantity,
+        avgBuyPrice,
+        invested: acc.invested,
+        priceAvailable: false,
+        price: null,
+        previousClose: null,
+        currency: acc.currency,
+        currentValue: null,
+        profitLoss: null,
+        profitLossPercent: null,
+        todayChange: null,
+        todayChangePercent: null,
+        message: 'No price right now',
+        source: null,
+      };
+    }
+    const currentValue = acc.currentValue;
+    const profitLoss = currentValue - acc.invested;
+    const profitLossPercent = acc.invested > 0 ? (profitLoss / acc.invested) * 100 : null;
+    const todayKnown = acc.todayMissing === 0 && acc.todayBase > 0;
+    return {
+      symbol: acc.symbol,
+      name: acc.name,
+      lots: acc.lots,
+      quantity,
+      avgBuyPrice,
+      invested: acc.invested,
+      priceAvailable: true,
+      price: acc.price,
+      previousClose: acc.previousClose,
+      currency: acc.currency,
+      currentValue,
+      profitLoss,
+      profitLossPercent,
+      todayChange: todayKnown ? acc.todayChange : null,
+      todayChangePercent: todayKnown ? (acc.todayChange / acc.todayBase) * 100 : null,
+      message: null,
+      source: acc.source,
+    };
+  });
+}
+
+/**
  * Builds the live portfolio overview from holdings and a Map of quotes (symbol -> quote).
  * Holdings without a live price stay in the list with "No price right now" and are left out of all totals.
  */
@@ -261,6 +362,7 @@ export function buildPortfolioOverview(holdings, quotes, { now = Date.now() } = 
   const pricedCount = list.length - missing.length;
   return {
     holdings: rows,
+    positions: buildSymbolPositions(rows),
     missing,
     summary: {
       totalCurrentValue,

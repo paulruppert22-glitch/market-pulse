@@ -5,6 +5,7 @@ import {
   BarChart3,
   BellPlus,
   CalendarRange,
+  ChevronDown,
   ChevronLeft,
   Gauge,
   Info,
@@ -16,9 +17,10 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  Wallet,
   WifiOff,
 } from 'lucide-react';
-import { apiGet, apiSend, errorMessage } from '../api';
+import { ApiError, apiGet, apiSend, errorMessage } from '../api';
 import { AlertModal } from '../components/AlertModal';
 import { AccountButton, AlertsBell } from '../components/Brand';
 import { NewsCard } from '../components/NewsCard';
@@ -33,6 +35,7 @@ import {
   fmtNumber,
   fmtPercent,
   fmtPrice,
+  fmtQuantity,
   fmtShortTime,
   fmtTimeAgo,
   isNumber,
@@ -46,6 +49,8 @@ import type {
   NewsItem,
   NewsResponse,
   Overview,
+  PortfolioOverviewResponse,
+  PortfolioPosition,
   Signal,
   WatchlistItem,
 } from '../types';
@@ -99,6 +104,8 @@ function StockPageContent({ symbol }: { symbol: string }) {
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [position, setPosition] = useState<PortfolioPosition | null>(null);
+  const [positionOpen, setPositionOpen] = useState(true);
 
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(true);
@@ -123,6 +130,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
   const analysisRefData = useRef<Analysis | null>(null);
   const newsRefData = useRef<NewsItem[] | null>(null);
   const overviewInFlight = useRef(false);
+  const positionInFlight = useRef(false);
   const analysisInFlight = useRef(false);
   const newsInFlight = useRef(false);
   const analysisSectionRef = useRef<HTMLElement | null>(null);
@@ -165,6 +173,41 @@ function StockPageContent({ symbol }: { symbol: string }) {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [loadOverview]);
+
+  // ----- Your position in this stock (same overview data as the Portfolio tab) -----
+  const loadPosition = useCallback(async () => {
+    if (!symbol || positionInFlight.current) return;
+    positionInFlight.current = true;
+    try {
+      const data = await apiGet<PortfolioOverviewResponse>('/api/portfolio/overview');
+      const found = (data.positions || []).find((item) => item.symbol === symbol) || null;
+      setPosition(found);
+    } catch (err) {
+      // Signed out or no access: show nothing. On a short network error keep the last box.
+      if (err instanceof ApiError && err.status === 401) setPosition(null);
+    } finally {
+      positionInFlight.current = false;
+    }
+  }, [symbol]);
+
+  useEffect(() => {
+    setPosition(null);
+    setPositionOpen(true);
+    void loadPosition();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadPosition();
+    }, 5000);
+    const onVisible = () => {
+      if (!document.hidden) void loadPosition();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, [loadPosition]);
 
   // ----- Analysis, refreshed every 30 seconds -----
   const loadAnalysis = useCallback(async () => {
@@ -336,6 +379,16 @@ function StockPageContent({ symbol }: { symbol: string }) {
   const heroStateClass = overview ? marketStateClass(overview.marketState) : 'is-closed';
   const currency = overview?.currency || 'USD';
   const inSelectedList = selected ? selected.symbols.includes(symbol) : Boolean(overview?.inWatchlist);
+  const positionTone = position && position.priceAvailable ? toneClass(position.profitLoss) : 'flat';
+  const positionTodayTone = position ? toneClass(position.todayChange) : 'flat';
+  const singlePositionUnit = position ? Math.abs(position.quantity - 1) < 1e-9 : false;
+  const positionUnit = symbol.endsWith('-USD')
+    ? singlePositionUnit
+      ? 'coin'
+      : 'coins'
+    : singlePositionUnit
+      ? 'share'
+      : 'shares';
 
   return (
     <div className="page stock-page">
@@ -469,6 +522,102 @@ function StockPageContent({ symbol }: { symbol: string }) {
               )}
             </div>
           </header>
+
+          {position && (
+            <section className="card position-card" aria-label="Your position">
+              <button
+                type="button"
+                className="position-head"
+                onClick={() => setPositionOpen((value) => !value)}
+                aria-expanded={positionOpen}
+                aria-controls="position-details"
+              >
+                <span className="position-head-main">
+                  <span className="position-kicker">
+                    <Wallet size={13} aria-hidden="true" /> Your position
+                  </span>
+                  <span className="position-sub">
+                    <strong>
+                      {fmtQuantity(position.quantity)} {positionUnit}
+                    </strong>
+                    {position.lots > 1 ? ` in ${position.lots} lots` : ''}
+                    {position.priceAvailable && position.currentValue !== null
+                      ? ` · worth ${fmtPrice(position.currentValue, position.currency)}`
+                      : ''}
+                  </span>
+                </span>
+                <span className="position-head-side">
+                  {position.priceAvailable && position.profitLoss !== null ? (
+                    <span className={`position-head-pnl ${positionTone}`}>
+                      {fmtChangeAmount(position.profitLoss, position.currency)}
+                      <em>{fmtPercent(position.profitLossPercent)}</em>
+                    </span>
+                  ) : (
+                    <span className="position-head-pnl flat">No price right now</span>
+                  )}
+                  <ChevronDown
+                    size={16}
+                    className={`position-chevron ${positionOpen ? 'is-open' : ''}`}
+                    aria-hidden="true"
+                  />
+                </span>
+              </button>
+
+              {positionOpen && (
+                <div className="position-body" id="position-details">
+                  {position.priceAvailable ? (
+                    <div className="position-grid">
+                      <div className="position-item">
+                        <span>Avg buy price</span>
+                        <strong>{fmtPrice(position.avgBuyPrice, position.currency)}</strong>
+                      </div>
+                      <div className="position-item">
+                        <span>Invested</span>
+                        <strong>{fmtPrice(position.invested, position.currency)}</strong>
+                      </div>
+                      <div className="position-item">
+                        <span>Current value</span>
+                        <strong>{fmtPrice(position.currentValue, position.currency)}</strong>
+                      </div>
+                      <div className="position-item position-item-wide">
+                        <span>Profit / loss</span>
+                        <strong className={positionTone}>
+                          {fmtChangeAmount(position.profitLoss, position.currency)}
+                          <em>{fmtPercent(position.profitLossPercent)}</em>
+                        </strong>
+                      </div>
+                      {position.todayChange !== null && position.todayChangePercent !== null && (
+                        <div className="position-item position-item-wide">
+                          <span>Today</span>
+                          <strong className={positionTodayTone}>
+                            {fmtChangeAmount(position.todayChange, position.currency)}
+                            <em>{fmtPercent(position.todayChangePercent)}</em>
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="position-grid">
+                        <div className="position-item">
+                          <span>Avg buy price</span>
+                          <strong>{fmtPrice(position.avgBuyPrice, position.currency)}</strong>
+                        </div>
+                        <div className="position-item position-item-wide">
+                          <span>Invested</span>
+                          <strong>{fmtPrice(position.invested, position.currency)}</strong>
+                        </div>
+                      </div>
+                      <p className="position-note">
+                        No price right now. This position is left out of live values. Your shares and buy price are
+                        kept.
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           <div className="detail-grid">
             {/* ---------- Price chart ---------- */}

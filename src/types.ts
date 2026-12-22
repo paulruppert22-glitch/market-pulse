@@ -291,8 +291,29 @@ export interface PortfolioSummary {
   currency: string;
 }
 
+export interface PortfolioPosition {
+  symbol: string;
+  name: string;
+  lots: number;
+  quantity: number;
+  avgBuyPrice: number | null;
+  invested: number;
+  priceAvailable: boolean;
+  price: number | null;
+  previousClose: number | null;
+  currency: string;
+  currentValue: number | null;
+  profitLoss: number | null;
+  profitLossPercent: number | null;
+  todayChange: number | null;
+  todayChangePercent: number | null;
+  message: string | null;
+  source: string | null;
+}
+
 export interface PortfolioOverviewResponse {
   holdings: PortfolioHoldingRow[];
+  positions?: PortfolioPosition[];
   missing: { id: string; symbol: string }[];
   summary: PortfolioSummary;
   updatedAt: number;
