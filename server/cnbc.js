@@ -432,6 +432,141 @@ export async function getCnbcFallbackDaily(symbol) {
   return getCnbcSeries(symbol, '1y');
 }
 
+const CANDLE_TIMEFRAMES = {
+  '1d': { bucket: 5 * 60, sessions: 'last', limit: 96, interval: '5m', note: '5-minute candles for the latest session.' },
+  '1w': { bucket: 30 * 60, sessions: 'week', limit: 200, interval: '30m', note: null },
+  '1m': { bucket: null, sessions: null, limit: 22, interval: '1d', note: null },
+  '5m': { bucket: 5 * 60, sessions: 'week', limit: 400, interval: '5m', note: null },
+  '15m': { bucket: 15 * 60, sessions: 'week', limit: 220, interval: '15m', note: null },
+  '1h': { bucket: 60 * 60, sessions: 'week', limit: 80, interval: '1h', note: null },
+};
+
+function sliceRecentBars(bars, limit) {
+  const clean = Array.isArray(bars) ? bars.filter((bar) => Number.isFinite(bar.c)) : [];
+  return clean.slice(-limit);
+}
+
+/**
+ * OHLCV candles for the Charts tab, built from the same CNBC feeds as the fallback charts.
+ * Intraday timeframes use CNBC's 5D/1D bars. When intraday bars are missing, daily candles are returned with a note.
+ */
+export async function getCnbcFallbackCandles(symbol, timeframe = '1d') {
+  const normalized = String(symbol || '').toUpperCase();
+  const key = CANDLE_TIMEFRAMES[String(timeframe || '1d').toLowerCase()] ? String(timeframe || '1d').toLowerCase() : '1d';
+  const config = CANDLE_TIMEFRAMES[key];
+  const mapped = mapCnbcSymbol(normalized);
+  const crypto = isCryptoSymbol(normalized);
+  const ttl = key === '1d' ? 45000 : key === '1m' ? 5 * 60 * 1000 : 90000;
+
+  return cached(
+    `cnbc:candles:${mapped}:${key}`,
+    ttl,
+    async () => {
+      let rawQuote = null;
+      try {
+        const quoteMap = await fetchCnbcQuotesRaw([normalized]);
+        rawQuote = quoteMap.get(normalized) || null;
+      } catch {
+        rawQuote = null;
+      }
+
+      let candles = [];
+      let interval = config.interval;
+      let intraday = config.interval !== '1d';
+      let note = config.note;
+      let dailyBars = null;
+
+      if (key === '1m') {
+        try {
+          dailyBars = await fetchCnbcChartRaw('1M', normalized);
+        } catch {
+          dailyBars = await fetchCnbcChartRaw('1M', normalized).catch(() => null);
+        }
+        if (!dailyBars) throw new Error(`No CNBC chart data for ${normalized}`);
+        candles = sliceRecentBars(dailyBars, config.limit);
+      } else {
+        let raw = null;
+        try {
+          raw = await fetchCnbcChartRaw('5D', normalized);
+        } catch {
+          raw = null;
+        }
+        if (!raw) {
+          try {
+            raw = await fetchCnbcChartRaw('1D', normalized);
+          } catch {
+            raw = null;
+          }
+        }
+
+        if (raw && raw.length) {
+          if (crypto) {
+            if (key === '1d') {
+              const lastTime = raw[raw.length - 1].t;
+              const dayBars = raw.filter((bar) => bar.t >= lastTime - 24 * 60 * 60);
+              candles = sliceRecentBars(resample(dayBars.length ? dayBars : raw, 5 * 60), 300);
+              interval = '5m';
+              note = '5-minute candles for the latest 24 hours.';
+            } else {
+              candles = sliceRecentBars(resample(raw, config.bucket), config.limit);
+            }
+          } else {
+            const sessions = regularSessionGroups(raw);
+            if (sessions.length) {
+              const sessionBars = config.sessions === 'last' ? sessions[sessions.length - 1] : sessions.slice(-5).flat();
+              candles = sliceRecentBars(resample(sessionBars, config.bucket), config.limit);
+            } else {
+              candles = sliceRecentBars(resample(raw, config.bucket), config.limit);
+            }
+          }
+        }
+
+        if (!candles.length) {
+          // Intraday bars are missing for this symbol. Daily candles still give a usable chart.
+          try {
+            dailyBars = await fetchCnbcChartRaw('1M', normalized);
+          } catch {
+            dailyBars = await fetchCnbcChartRaw('1M', normalized).catch(() => null);
+          }
+          if (!dailyBars) throw new Error(`No CNBC chart data for ${normalized}`);
+          candles = sliceRecentBars(dailyBars, 22);
+          interval = '1d';
+          intraday = false;
+          note = 'Intraday data is not available for this symbol. Showing daily candles instead.';
+        }
+      }
+
+      if (!candles.length) throw new Error(`No CNBC chart data for ${normalized}`);
+
+      const quoteLast = parseNumber(rawQuote?.last);
+      const quoteChange = parseNumber(rawQuote?.change) ?? 0;
+      const last = quoteLast ?? candles[candles.length - 1].c;
+      const previousClose =
+        quoteLast != null
+          ? quoteLast - quoteChange
+          : interval === '1d' && candles.length > 1
+            ? candles[candles.length - 2].c
+            : candles[0].c;
+
+      return {
+        symbol: normalized,
+        name: rawQuote?.name || rawQuote?.shortName || normalized,
+        timeframe: key,
+        interval,
+        intraday,
+        currency: rawQuote?.currencyCode || 'USD',
+        timezone: 'America/New_York',
+        candles: candles.map((bar) => ({ t: bar.t, o: bar.o, h: bar.h, l: bar.l, c: bar.c, v: bar.v })),
+        previousClose,
+        last,
+        source: 'CNBC',
+        note,
+      };
+    },
+    { staleMs: 2 * DAY_MS, label: `CNBC candles ${mapped} ${key}` }
+  );
+}
+
 export async function getCnbcFallbackFundamentals(symbol) {
   const normalized = String(symbol).toUpperCase();
   const cachedHint = cnbcHints.get(normalized);

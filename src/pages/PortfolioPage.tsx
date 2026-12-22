@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
+  EyeOff,
   ImageUp,
   Info,
   Minus,
   Pencil,
   Plus,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Trash2,
   TrendingDown,
@@ -15,6 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { apiGet, apiSend, errorMessage } from '../api';
+import { useAuth } from '../AuthContext';
 import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { DeleteHoldingModal, HoldingFormSheet, ScreenshotImportSheet } from '../components/PortfolioDialogs';
 import {
@@ -59,6 +62,7 @@ function toHolding(row: PortfolioHoldingRow): Holding {
 }
 
 export default function PortfolioPage() {
+  const { streamerMode } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [overview, setOverview] = useState<PortfolioOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -77,6 +81,7 @@ export default function PortfolioPage() {
   const requestSeqRef = useRef(0);
 
   const load = useCallback(async (mode: 'initial' | 'poll' | 'refresh' = 'poll') => {
+    if (streamerMode) return;
     const seq = ++requestSeqRef.current;
     if (mode === 'initial') setLoading(true);
     if (mode === 'refresh') setRefreshing(true);
@@ -98,9 +103,25 @@ export default function PortfolioPage() {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [streamerMode]);
 
   useEffect(() => {
+    if (streamerMode) {
+      requestSeqRef.current += 1;
+      overviewRef.current = null;
+      setOverview(null);
+      setError(null);
+      setLiveError(null);
+      setLoading(false);
+      setRefreshing(false);
+      setFormOpen(false);
+      setEditingHolding(null);
+      setFormSymbol('');
+      setDeleteOpen(false);
+      setDeleteTarget(null);
+      setImportOpen(false);
+      return undefined;
+    }
     void load('initial');
     const timer = window.setInterval(() => {
       if (!document.hidden) void load('poll');
@@ -113,7 +134,7 @@ export default function PortfolioPage() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [load]);
+  }, [load, streamerMode]);
 
   // "Add to portfolio" on a stock page links here with ?add=SYMBOL.
   useEffect(() => {
@@ -184,6 +205,22 @@ export default function PortfolioPage() {
         </div>
       </section>
 
+      {streamerMode ? (
+        <div className="state-card streamer-placeholder" role="status" aria-label="Streamer mode is on">
+          <div className="state-icon accent">
+            <EyeOff size={24} />
+          </div>
+          <h2>Streamer mode is on</h2>
+          <p>
+            Your portfolio is hidden on screen. Holdings, values and profit figures are not shown or sent to this page
+            while streamer mode is on.
+          </p>
+          <Link to="/settings" className="btn btn-secondary">
+            <Settings size={16} /> Open Settings
+          </Link>
+        </div>
+      ) : (
+        <>
       <div className="portfolio-actions">
         <button type="button" className="btn btn-primary btn-sm" onClick={() => openAdd()}>
           <Plus size={16} strokeWidth={2.4} /> Add holding
@@ -521,6 +558,8 @@ export default function PortfolioPage() {
           await load('refresh');
         }}
       />
+        </>
+      )}
     </div>
   );
 }

@@ -315,14 +315,48 @@ export interface PortfolioOverviewResponse {
   holdings: PortfolioHoldingRow[];
   positions?: PortfolioPosition[];
   missing: { id: string; symbol: string }[];
-  summary: PortfolioSummary;
+  summary: PortfolioSummary | null;
   updatedAt: number;
   refreshMs: number;
+  streamerMode?: boolean;
+  hidden?: boolean;
 }
 
 export interface PortfolioListResponse {
   holdings: Holding[];
   updatedAt: number;
+  streamerMode?: boolean;
+  hidden?: boolean;
+}
+
+export interface AccountSettings {
+  streamerMode: boolean;
+}
+
+export type CandleTimeframe = '1d' | '1w' | '1m' | '5m' | '15m' | '1h';
+
+export interface Candle {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+export interface CandlesResponse {
+  symbol: string;
+  name: string;
+  timeframe: CandleTimeframe | string;
+  interval: string;
+  intraday: boolean;
+  currency: string;
+  timezone: string;
+  candles: Candle[];
+  previousClose: number;
+  last: number;
+  source: string;
+  note: string | null;
 }
 
 export interface PortfolioMutationResponse {

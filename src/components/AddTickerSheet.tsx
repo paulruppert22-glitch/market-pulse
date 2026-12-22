@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Compass, Loader2, Plus, Search, TriangleAlert, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, Compass, ExternalLink, Loader2, Plus, Search, TriangleAlert, X } from 'lucide-react';
 import { apiGet, apiSend, errorMessage } from '../api';
 import { useBodyLock, useEscape } from '../hooks';
 import { toast } from '../toast';
@@ -369,22 +370,33 @@ export function AddTickerSheet({
               </div>
             )}
             {!searching && results.length === 0 && canDirectAdd && !error && (
-              <button
-                type="button"
-                className="search-row direct-add"
-                onClick={() => void handleAdd(trimmed)}
-                disabled={Boolean(addingSymbol)}
-              >
-                <span className="search-row-symbol">
-                  <strong>{trimmed.toUpperCase()}</strong>
-                  <span>Add by symbol</span>
-                </span>
-                {addingSymbol === trimmed.toUpperCase() ? (
-                  <Loader2 size={18} className="spin" />
-                ) : (
-                  <Plus size={18} />
-                )}
-              </button>
+              <div className="search-row-wrap">
+                <button
+                  type="button"
+                  className="search-row direct-add"
+                  onClick={() => void handleAdd(trimmed)}
+                  disabled={Boolean(addingSymbol)}
+                >
+                  <span className="search-row-symbol">
+                    <strong>{trimmed.toUpperCase()}</strong>
+                    <span>Add by symbol</span>
+                  </span>
+                  {addingSymbol === trimmed.toUpperCase() ? (
+                    <Loader2 size={18} className="spin" />
+                  ) : (
+                    <Plus size={18} />
+                  )}
+                </button>
+                <Link
+                  to={`/stock/${encodeURIComponent(trimmed.toUpperCase())}`}
+                  className="search-open-link"
+                  aria-label={`Open ${trimmed.toUpperCase()} stock page`}
+                  title={`Open ${trimmed.toUpperCase()} stock page`}
+                  onClick={onClose}
+                >
+                  <ExternalLink size={16} />
+                </Link>
+              </div>
             )}
             {!searching && results.length === 0 && !canDirectAdd && !error && (
               <div className="search-empty">
@@ -395,37 +407,52 @@ export function AddTickerSheet({
               const added = existingSet.has(item.symbol.toUpperCase());
               const busy = addingSymbol === item.symbol.toUpperCase();
               return (
-                <button
-                  key={`${item.symbol}-${item.exchange}-${item.type}`}
-                  type="button"
-                  className={`search-row ${added ? 'is-added' : ''}`}
-                  onClick={() => void handleAdd(item.symbol)}
-                  disabled={Boolean(addingSymbol)}
-                >
-                  <span className="search-row-symbol">
-                    <strong>{item.symbol}</strong>
-                    <span>{item.name}</span>
-                  </span>
-                  <span className="search-row-side">
-                    <span className="search-row-meta">
-                      {item.typeLabel}
-                      {item.exchange ? ` · ${item.exchange}` : ''}
+                <div className="search-row-wrap" key={`${item.symbol}-${item.exchange}-${item.type}`}>
+                  <button
+                    type="button"
+                    className={`search-row ${added ? 'is-added' : ''}`}
+                    onClick={() => void handleAdd(item.symbol)}
+                    disabled={Boolean(addingSymbol)}
+                  >
+                    <span className="search-row-symbol">
+                      <strong>{item.symbol}</strong>
+                      <span>{item.name}</span>
                     </span>
-                    {busy ? (
-                      <Loader2 size={18} className="spin" />
-                    ) : added ? (
-                      <span className="added-mark">
-                        <Check size={15} /> Added
+                    <span className="search-row-side">
+                      <span className="search-row-meta">
+                        {item.typeLabel}
+                        {item.exchange ? ` · ${item.exchange}` : ''}
                       </span>
-                    ) : (
-                      <span className="add-mark">
-                        <Plus size={17} />
-                      </span>
-                    )}
-                  </span>
-                </button>
+                      {busy ? (
+                        <Loader2 size={18} className="spin" />
+                      ) : added ? (
+                        <span className="added-mark">
+                          <Check size={15} /> Added
+                        </span>
+                      ) : (
+                        <span className="add-mark">
+                          <Plus size={17} />
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                  <Link
+                    to={`/stock/${encodeURIComponent(item.symbol)}`}
+                    className="search-open-link"
+                    aria-label={`Open ${item.symbol} stock page`}
+                    title={`Open ${item.symbol} stock page without adding it`}
+                    onClick={onClose}
+                  >
+                    <ExternalLink size={16} />
+                  </Link>
+                </div>
               );
             })}
+            {results.length > 0 && (
+              <p className="sheet-note search-open-note">
+                Tap a row to add it, or tap the arrow to open the stock page without adding it to a watchlist.
+              </p>
+            )}
           </div>
         )}
       </div>

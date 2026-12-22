@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Loader2, LogOut, Mail, Smartphone, UserRound } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, EyeOff, Loader2, LogOut, Mail, Settings, Smartphone, UserRound } from 'lucide-react';
 import { errorMessage } from '../api';
 import { useAlerts } from '../AlertsContext';
 import { useAuth } from '../AuthContext';
@@ -8,7 +8,7 @@ import { AlertsBell, Brand } from '../components/Brand';
 import { toast } from '../toast';
 
 export default function AccountPage() {
-  const { user, signOut } = useAuth();
+  const { user, signOut, streamerMode } = useAuth();
   const { data } = useAlerts();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -20,7 +20,7 @@ export default function AccountPage() {
     day: 'numeric',
   });
   const deviceCount = data?.push?.deviceCount ?? 0;
-  const initial = user.email.slice(0, 1).toUpperCase() || '?';
+  const initial = streamerMode ? '' : user.email.slice(0, 1).toUpperCase() || '?';
 
   const handleSignOut = async () => {
     if (signingOut) return;
@@ -46,6 +46,9 @@ export default function AccountPage() {
           <h1>Account</h1>
         </div>
         <div className="head-actions">
+          <Link to="/settings" className="btn btn-ghost btn-sm">
+            <Settings size={15} /> Settings
+          </Link>
           <Link to="/" className="btn btn-ghost btn-sm">
             <ArrowLeft size={15} /> Watchlist
           </Link>
@@ -58,11 +61,11 @@ export default function AccountPage() {
 
       <section className="card account-card" aria-label="Account details">
         <div className="account-avatar" aria-hidden="true">
-          {initial}
+          {streamerMode ? <EyeOff size={20} /> : initial}
         </div>
         <div className="account-identity">
           <span className="section-kicker">SIGNED IN AS</span>
-          <h2>{user.email}</h2>
+          <h2>{streamerMode ? 'Hidden by streamer mode' : user.email}</h2>
           <p>Member since {memberSince}</p>
         </div>
       </section>
@@ -74,7 +77,7 @@ export default function AccountPage() {
           </span>
           <div>
             <span>Email</span>
-            <strong>{user.email}</strong>
+            <strong>{streamerMode ? 'Hidden while streamer mode is on' : user.email}</strong>
           </div>
         </div>
         <div className="account-fact">

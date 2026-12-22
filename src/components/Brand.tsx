@@ -45,10 +45,11 @@ export function Brand() {
 }
 
 export function AccountButton() {
-  const { user } = useAuth();
-  const label = user ? `Account: ${user.email}` : 'Account';
+  const { user, streamerMode } = useAuth();
+  const showEmail = Boolean(user && !streamerMode);
+  const label = showEmail && user ? `Account: ${user.email}` : 'Account';
   return (
-    <Link to="/account" className="icon-btn account-btn" aria-label={label} title={user?.email}>
+    <Link to="/account" className="icon-btn account-btn" aria-label={label} title={showEmail && user ? user.email : 'Account'}>
       <UserRound size={19} strokeWidth={1.9} />
     </Link>
   );

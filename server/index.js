@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   INDICES,
+  getCandles,
   getChart,
   getOverview,
   getQuote,
@@ -21,6 +22,8 @@ import {
   MAX_WATCHLISTS,
   getDataDir,
   getState,
+  getUserSettings,
+  updateUserSettings,
 } from './state.js';
 import {
   addWatchlistSymbol,
@@ -63,6 +66,7 @@ import {
   sendTestPush,
 } from './push.js';
 import {
+  PORTFOLIO_REFRESH_MS,
   PORTFOLIO_SCREENSHOT_MAX_BYTES,
   buildPortfolioOverview,
 } from './holdings.js';
@@ -306,6 +310,22 @@ app.get('/api/auth/session', (req, res) => {
 // All other API routes need a signed-in user.
 app.use('/api', requireAuth);
 
+// ---------- Settings ----------
+function updateSettingsHandler(req, res) {
+  const value = req.body?.streamerMode;
+  if (typeof value !== 'boolean') {
+    return res.status(400).json({ error: 'Streamer mode must be on or off.' });
+  }
+  return res.json(updateUserSettings(req.user.id, { streamerMode: value }));
+}
+
+app.get('/api/settings', (req, res) => {
+  res.json(getUserSettings(req.user.id));
+});
+
+app.put('/api/settings', updateSettingsHandler);
+app.patch('/api/settings', updateSettingsHandler);
+
 // ---------- Watchlists ----------
 function watchlistIdFromRequest(req, source = 'all') {
   const fromQuery = typeof req.query?.watchlistId === 'string' ? req.query.watchlistId.trim() : '';
@@ -536,6 +556,28 @@ app.get(
 );
 
 app.get(
+  '/api/stocks/:symbol/candles',
+  asyncRoute(async (req, res) => {
+    const symbol = parseSymbolParam(req.params.symbol);
+    const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.toLowerCase() : '1d';
+    try {
+      const candles = await getCandles(symbol, timeframe);
+      res.json(candles);
+    } catch (err) {
+      const wrapped = new Error(
+        err.status === 400
+          ? err.message
+          : looksNotFound(err.message)
+            ? `No chart data was found for ${symbol}.`
+            : err.message || `Chart data is unavailable for ${symbol} right now.`
+      );
+      wrapped.status = err.status === 400 ? 400 : looksNotFound(err.message) ? 404 : 502;
+      throw wrapped;
+    }
+  })
+);
+
+app.get(
   '/api/stocks/:symbol/analysis',
   asyncRoute(async (req, res) => {
     const symbol = parseSymbolParam(req.params.symbol);
@@ -693,13 +735,41 @@ async function handleScreenshotImport(req, res) {
   });
 }
 
+// While streamer mode is on, no portfolio holdings, positions or values are sent to the page.
+function streamerModeOn(req) {
+  return getUserSettings(req.user.id).streamerMode === true;
+}
+
+function streamerPortfolioBlocked(res) {
+  return res.status(409).json({ error: 'Streamer mode is on. Turn it off in Settings to change your portfolio.' });
+}
+
+function redactedPortfolioList() {
+  return { streamerMode: true, hidden: true, holdings: [], updatedAt: Date.now() };
+}
+
+function redactedPortfolioOverview() {
+  return {
+    streamerMode: true,
+    hidden: true,
+    holdings: [],
+    positions: [],
+    missing: [],
+    summary: null,
+    updatedAt: Date.now(),
+    refreshMs: PORTFOLIO_REFRESH_MS,
+  };
+}
+
 app.get('/api/portfolio', (req, res) => {
+  if (streamerModeOn(req)) return res.json(redactedPortfolioList());
   res.json({ holdings: getHoldings(req.user.id), updatedAt: Date.now() });
 });
 
 app.get(
   '/api/portfolio/overview',
   asyncRoute(async (req, res) => {
+    if (streamerModeOn(req)) return res.json(redactedPortfolioOverview());
     const holdings = getHoldings(req.user.id);
     let quotes = new Map();
     if (holdings.length) {
@@ -716,14 +786,17 @@ app.get(
 );
 
 app.post('/api/portfolio', (req, res) => {
+  if (streamerModeOn(req)) return streamerPortfolioBlocked(res);
   res.status(201).json(addHolding(req.user.id, req.body || {}));
 });
 
 app.post('/api/portfolio/import', (req, res) => {
+  if (streamerModeOn(req)) return streamerPortfolioBlocked(res);
   res.status(201).json(importHoldings(req.user.id, req.body?.rows));
 });
 
 app.post('/api/portfolio/import/screenshot', (req, res, next) => {
+  if (streamerModeOn(req)) return streamerPortfolioBlocked(res);
   screenshotUpload(req, res, (err) => {
     if (err) {
       if (err.type === 'entity.too.large' || err.status === 413) {
@@ -738,10 +811,12 @@ app.post('/api/portfolio/import/screenshot', (req, res, next) => {
 });
 
 app.put('/api/portfolio/:id', (req, res) => {
+  if (streamerModeOn(req)) return streamerPortfolioBlocked(res);
   res.json(updateHolding(req.user.id, req.params.id, req.body || {}));
 });
 
 app.delete('/api/portfolio/:id', (req, res) => {
+  if (streamerModeOn(req)) return streamerPortfolioBlocked(res);
   res.json(deleteHolding(req.user.id, req.params.id));
 });
 

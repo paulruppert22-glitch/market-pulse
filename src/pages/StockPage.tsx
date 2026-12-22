@@ -5,6 +5,7 @@ import {
   BarChart3,
   BellPlus,
   CalendarRange,
+  CandlestickChart,
   ChevronDown,
   ChevronLeft,
   Gauge,
@@ -21,6 +22,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { ApiError, apiGet, apiSend, errorMessage } from '../api';
+import { useAuth } from '../AuthContext';
 import { AlertModal } from '../components/AlertModal';
 import { AccountButton, AlertsBell } from '../components/Brand';
 import { NewsCard } from '../components/NewsCard';
@@ -98,6 +100,7 @@ export default function StockPage() {
 function StockPageContent({ symbol }: { symbol: string }) {
   const [searchParams] = useSearchParams();
   const focusAnalysis = searchParams.get('focus') === 'analysis';
+  const { streamerMode } = useAuth();
   const { selectedId, selected, syncWatchlists } = useWatchlists();
 
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -176,7 +179,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
 
   // ----- Your position in this stock (same overview data as the Portfolio tab) -----
   const loadPosition = useCallback(async () => {
-    if (!symbol || positionInFlight.current) return;
+    if (!symbol || positionInFlight.current || streamerMode) return;
     positionInFlight.current = true;
     try {
       const data = await apiGet<PortfolioOverviewResponse>('/api/portfolio/overview');
@@ -188,11 +191,12 @@ function StockPageContent({ symbol }: { symbol: string }) {
     } finally {
       positionInFlight.current = false;
     }
-  }, [symbol]);
+  }, [symbol, streamerMode]);
 
   useEffect(() => {
     setPosition(null);
     setPositionOpen(true);
+    if (streamerMode) return undefined;
     void loadPosition();
     const timer = window.setInterval(() => {
       if (!document.hidden) void loadPosition();
@@ -207,7 +211,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
     };
-  }, [loadPosition]);
+  }, [loadPosition, streamerMode]);
 
   // ----- Analysis, refreshed every 30 seconds -----
   const loadAnalysis = useCallback(async () => {
@@ -494,6 +498,13 @@ function StockPageContent({ symbol }: { symbol: string }) {
                 <BellPlus size={16} /> Set alert
               </button>
               <Link
+                to={`/charts/${encodeURIComponent(symbol)}`}
+                className="btn btn-secondary btn-sm"
+                title={`Open the full chart for ${symbol}`}
+              >
+                <CandlestickChart size={15} /> Open chart
+              </Link>
+              <Link
                 to={`/portfolio?add=${encodeURIComponent(symbol)}`}
                 className="btn btn-secondary btn-sm"
                 title={`Add ${symbol} to your portfolio`}
@@ -523,7 +534,7 @@ function StockPageContent({ symbol }: { symbol: string }) {
             </div>
           </header>
 
-          {position && (
+          {position && !streamerMode && (
             <section className="card position-card" aria-label="Your position">
               <button
                 type="button"

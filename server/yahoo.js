@@ -3,6 +3,7 @@ import { getJson } from './http.js';
 import { discoveryDirectoryEntries } from './discovery.js';
 import {
   getCnbcBatchQuotes,
+  getCnbcFallbackCandles,
   getCnbcFallbackChart,
   getCnbcFallbackDaily,
   getCnbcFallbackFundamentals,
@@ -35,6 +36,16 @@ export const RANGE_CONFIG = {
   '1m': { range: '1mo', interval: '1d', ttl: 120000 },
   '6m': { range: '6mo', interval: '1d', ttl: 300000 },
   '1y': { range: '1y', interval: '1d', ttl: 300000 },
+};
+
+// Candles for the Charts tab: 1D, 1W, 1M ranges plus intraday 5m, 15m and 1h candles.
+export const CANDLE_CONFIG = {
+  '1d': { range: '1d', interval: '5m', ttl: 4000, intraday: true },
+  '1w': { range: '5d', interval: '30m', ttl: 15000, intraday: true },
+  '1m': { range: '1mo', interval: '1d', ttl: 120000, intraday: false },
+  '5m': { range: '5d', interval: '5m', ttl: 15000, intraday: true },
+  '15m': { range: '5d', interval: '15m', ttl: 30000, intraday: true },
+  '1h': { range: '1mo', interval: '60m', ttl: 60000, intraday: true },
 };
 
 // Small built-in directory used when Yahoo search is rate-limited.
@@ -432,6 +443,68 @@ export async function getChart(symbol, rangeKey = '1d') {
       }
     },
     { staleMs: 2 * DAY_MS, label: `chart result ${normalized} ${key}` }
+  );
+}
+
+export async function getCandles(symbol, timeframe = '1d') {
+  const normalized = String(symbol).toUpperCase();
+  const key = String(timeframe || '1d').toLowerCase();
+  const config = CANDLE_CONFIG[key];
+  if (!config) {
+    const err = new Error('Unsupported chart timeframe. Use 1d, 1w, 1m, 5m, 15m, or 1h.');
+    err.status = 400;
+    throw err;
+  }
+
+  return cached(
+    `candles:${normalized}:${key}`,
+    config.ttl,
+    async () => {
+      try {
+        const raw = await fetchYahooRaw(normalized, config.range, config.interval, config.ttl);
+        const meta = raw.meta || {};
+        const price = num(meta.regularMarketPrice) ?? raw.closes[raw.closes.length - 1];
+        const previousClose = num(meta.chartPreviousClose) ?? num(meta.previousClose) ?? raw.closes[0] ?? price;
+        const candles = [];
+        for (let i = 0; i < raw.timestamps.length; i += 1) {
+          const o = raw.opens[i];
+          const h = raw.highs[i];
+          const l = raw.lows[i];
+          const c = raw.closes[i];
+          const v = raw.volumes[i];
+          if (![o, h, l, c].every(Number.isFinite)) continue;
+          candles.push({
+            t: raw.timestamps[i],
+            o,
+            h: Math.max(h, o, c),
+            l: Math.min(l, o, c),
+            c,
+            v: Number.isFinite(v) ? v : 0,
+          });
+        }
+        if (!candles.length) throw new Error(`No price history found for ${normalized}`);
+        return {
+          symbol: meta.symbol || normalized,
+          name: meta.longName || meta.shortName || meta.symbol || normalized,
+          timeframe: key,
+          interval: config.interval,
+          intraday: config.intraday,
+          currency: meta.currency || 'USD',
+          timezone: meta.exchangeTimezoneName || '',
+          candles,
+          previousClose,
+          last: price,
+          source: 'Yahoo Finance',
+          note: null,
+        };
+      } catch (err) {
+        if (!isQuietYahooError(err)) {
+          console.warn(`[candles] Yahoo failed for ${normalized} ${key}: ${err.message}. Using CNBC fallback.`);
+        }
+        return getCnbcFallbackCandles(normalized, key);
+      }
+    },
+    { staleMs: 2 * DAY_MS, label: `candles ${normalized} ${key}` }
   );
 }
 

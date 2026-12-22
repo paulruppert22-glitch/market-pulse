@@ -44,7 +44,13 @@ function defaultUserState() {
     notifications: [],
     pushSubscriptions: [],
     portfolio: [],
+    settings: normalizeSettings(null),
   };
+}
+
+// Streamer mode is saved per account so it stays on across devices and reloads.
+function normalizeSettings(raw) {
+  return { streamerMode: Boolean(raw && typeof raw === 'object' && raw.streamerMode === true) };
 }
 
 function normalizePortfolio(raw) {
@@ -142,6 +148,7 @@ function normalizeUserState(raw) {
       : [],
     pushSubscriptions: normalizePushSubscriptions(raw.pushSubscriptions),
     portfolio: normalizePortfolio(raw.portfolio),
+    settings: normalizeSettings(raw.settings),
   };
 }
 
@@ -493,6 +500,22 @@ export function deleteSession(tokenHash) {
 export function getState(userId) {
   syncFromDisk();
   return requireUserState(userId);
+}
+
+export function getUserSettings(userId) {
+  syncFromDisk();
+  const state = requireUserState(userId);
+  return normalizeSettings(state.settings);
+}
+
+export function updateUserSettings(userId, patch = {}) {
+  syncFromDisk();
+  const state = requireUserState(userId);
+  const next = normalizeSettings(state.settings);
+  if (patch && typeof patch.streamerMode === 'boolean') next.streamerMode = patch.streamerMode;
+  state.settings = next;
+  persist();
+  return { ...next };
 }
 
 export function mutateState(userId, mutator) {

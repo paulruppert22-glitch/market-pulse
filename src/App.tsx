@@ -8,8 +8,10 @@ import AccountPage from './pages/AccountPage';
 import AlertsPage from './pages/AlertsPage';
 import AnalysisPage from './pages/AnalysisPage';
 import AuthScreen, { AuthSplash } from './pages/AuthScreen';
+import ChartsPage from './pages/ChartsPage';
 import NewsPage from './pages/NewsPage';
 import PortfolioPage from './pages/PortfolioPage';
+import SettingsPage from './pages/SettingsPage';
 import StockPage from './pages/StockPage';
 import WatchlistPage from './pages/WatchlistPage';
 import { ToastHost } from './toast';
@@ -33,11 +35,14 @@ function SignedInApp({ userId }: { userId: string }) {
             <Routes>
               <Route path="/" element={<WatchlistPage />} />
               <Route path="/stock/:symbol" element={<StockPage />} />
+              <Route path="/charts" element={<ChartsPage />} />
+              <Route path="/charts/:symbol" element={<ChartsPage />} />
               <Route path="/portfolio" element={<PortfolioPage />} />
               <Route path="/news" element={<NewsPage />} />
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/analysis" element={<AnalysisPage />} />
               <Route path="/account" element={<AccountPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </main>
