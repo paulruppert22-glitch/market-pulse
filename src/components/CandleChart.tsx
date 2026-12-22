@@ -25,15 +25,13 @@ const MAX_DRAWINGS = 200;
 const MAX_NOTE_LENGTH = 80;
 const MIN_VISIBLE = 8;
 
-const CHART_HEIGHT = 340;
+const BASE_CHART_HEIGHT = 340;
+const MIN_CHART_HEIGHT = 240;
+const MIN_CHART_WIDTH = 260;
 const TOP_PAD = 8;
-const PRICE_H = 244;
 const GAP = 8;
-const VOL_H = 56;
 const AXIS_W = 56;
-const PLOT_BOTTOM = TOP_PAD + PRICE_H;
-const VOL_TOP = PLOT_BOTTOM + GAP;
-const VOL_BOTTOM = VOL_TOP + VOL_H;
+const AXIS_BOTTOM = 24;
 
 const DRAW_COLOR = '#f5b84a';
 const DRAW_PENDING = '#5bd8ff';
@@ -155,6 +153,9 @@ interface CandleSeriesProps {
   visible: Candle[];
   bounds: { min: number; max: number; maxVol: number };
   plotW: number;
+  priceH: number;
+  volH: number;
+  volBottom: number;
   cw: number;
   bodyW: number;
   plotClipId: string;
@@ -167,25 +168,28 @@ const CandleSeries = memo(function CandleSeries({
   visible,
   bounds,
   plotW,
+  priceH,
+  volH,
+  volBottom,
   cw,
   bodyW,
   plotClipId,
   volClipId,
 }: CandleSeriesProps) {
-  const yForPrice = (price: number) => TOP_PAD + (1 - (price - bounds.min) / (bounds.max - bounds.min)) * PRICE_H;
+  const yForPrice = (price: number) => TOP_PAD + (1 - (price - bounds.min) / (bounds.max - bounds.min)) * priceH;
   const xForOffset = (offset: number) => (offset + 0.5) * cw;
   return (
     <>
       <g clipPath={`url(#${volClipId})`}>
         {visible.map((candle, offset) => {
-          const height = Math.max(0.6, (candle.v / bounds.maxVol) * (VOL_H - 4));
+          const height = Math.max(0.6, (candle.v / bounds.maxVol) * (volH - 4));
           const x = xForOffset(offset);
           const up = candle.c >= candle.o;
           return (
             <rect
               key={`v-${candle.t}`}
               x={x - bodyW / 2}
-              y={VOL_BOTTOM - height}
+              y={volBottom - height}
               width={bodyW}
               height={height}
               fill={up ? 'var(--up)' : 'var(--down)'}
@@ -224,7 +228,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   const candles = data.candles;
   const n = candles.length;
 
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const dragRef = useRef<{ pointerId: number; startX: number; startEnd: number; moved: boolean } | null>(null);
@@ -232,6 +236,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   const previousLengthRef = useRef(n);
 
   const [width, setWidth] = useState(340);
+  const [height, setHeight] = useState(BASE_CHART_HEIGHT);
   const [viewCount, setViewCount] = useState(() => defaultVisibleCount(n, timeframe));
   const [viewEnd, setViewEnd] = useState(n);
   const [tool, setTool] = useState<ChartTool>('pan');
@@ -242,13 +247,21 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   const [hover, setHover] = useState<{ index: number; y: number } | null>(null);
 
   const plotW = Math.max(120, width - AXIS_W);
+  const usableH = Math.max(160, height - TOP_PAD - GAP - AXIS_BOTTOM);
+  const volH = clamp(Math.round(usableH * 0.18), 44, 110);
+  const priceH = Math.max(100, usableH - volH);
+  const plotBottom = TOP_PAD + priceH;
+  const volTop = plotBottom + GAP;
+  const volBottom = volTop + volH;
 
   useEffect(() => {
-    const element = wrapRef.current;
+    const element = stageRef.current;
     if (!element) return undefined;
     const measure = () => {
-      const next = Math.max(260, Math.round(element.clientWidth || 340));
-      setWidth(next);
+      const nextWidth = Math.max(MIN_CHART_WIDTH, Math.round(element.clientWidth || 340));
+      const nextHeight = Math.max(MIN_CHART_HEIGHT, Math.round(element.clientHeight || BASE_CHART_HEIGHT));
+      setWidth((previous) => (previous === nextWidth ? previous : nextWidth));
+      setHeight((previous) => (previous === nextHeight ? previous : nextHeight));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') {
@@ -297,8 +310,8 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
     return { min: min - padding, max: max + padding, maxVol: maxVol > 0 ? maxVol : 1 };
   }, [visible]);
 
-  const yForPrice = (price: number) => TOP_PAD + (1 - (price - bounds.min) / (bounds.max - bounds.min)) * PRICE_H;
-  const priceForY = (y: number) => bounds.min + (1 - (y - TOP_PAD) / PRICE_H) * (bounds.max - bounds.min);
+  const yForPrice = (price: number) => TOP_PAD + (1 - (price - bounds.min) / (bounds.max - bounds.min)) * priceH;
+  const priceForY = (y: number) => bounds.min + (1 - (y - TOP_PAD) / priceH) * (bounds.max - bounds.min);
   const xForOffset = (offset: number) => (offset + 0.5) * cw;
 
   const findCandleIndex = useCallback(
@@ -322,7 +335,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
     if (!svg) return null;
     const rect = svg.getBoundingClientRect();
     const scaleX = rect.width ? width / rect.width : 1;
-    const scaleY = rect.height ? CHART_HEIGHT / rect.height : 1;
+    const scaleY = rect.height ? height / rect.height : 1;
     return {
       x: (clientX - rect.left) * scaleX,
       y: (clientY - rect.top) * scaleY,
@@ -333,7 +346,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
     const point = svgPoint(clientX, clientY);
     if (!point) return;
     if (point.x < 0 || point.x > plotW) return;
-    const y = clamp(point.y, TOP_PAD, PLOT_BOTTOM);
+    const y = clamp(point.y, TOP_PAD, plotBottom);
     const offset = clamp(Math.floor(point.x / cw), 0, count - 1);
     setHover({ index: start + offset, y });
   };
@@ -342,7 +355,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
     const point = svgPoint(clientX, clientY);
     if (!point) return null;
     const x = clamp(point.x, 0, plotW - 0.001);
-    const y = clamp(point.y, TOP_PAD, PLOT_BOTTOM);
+    const y = clamp(point.y, TOP_PAD, plotBottom);
     const offset = clamp(Math.floor(x / cw), 0, count - 1);
     const candle = visible[offset];
     if (!candle) return null;
@@ -558,7 +571,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   const lastCandle = candles[n - 1];
   const lastUp = lastCandle.c >= lastCandle.o;
   const lastCloseY = yForPrice(lastCandle.c);
-  const lastCloseVisible = lastCloseY >= TOP_PAD && lastCloseY <= PLOT_BOTTOM;
+  const lastCloseVisible = lastCloseY >= TOP_PAD && lastCloseY <= plotBottom;
 
   const hoverOffset = hover ? hover.index - start : null;
   const hoverVisible = hover !== null && hoverOffset !== null && hoverOffset >= 0 && hoverOffset < count;
@@ -569,7 +582,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   const priceTicks = Array.from({ length: 5 }, (_, index) => {
     const fraction = index / 4;
     return {
-      y: TOP_PAD + fraction * PRICE_H,
+      y: TOP_PAD + fraction * priceH,
       price: bounds.max - fraction * (bounds.max - bounds.min),
     };
   });
@@ -587,7 +600,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   const drawingNodes = drawings.map((drawing) => {
     if (drawing.type === 'hline') {
       const y = yForPrice(drawing.p);
-      if (y < TOP_PAD - 0.5 || y > PLOT_BOTTOM + 0.5) return null;
+      if (y < TOP_PAD - 0.5 || y > plotBottom + 0.5) return null;
       return (
         <g key={drawing.id}>
           <line x1={0} x2={plotW} y1={y} y2={y} stroke={DRAW_COLOR} strokeWidth={1.4} strokeDasharray="6 4" />
@@ -658,7 +671,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
     const rawY = yForPrice(drawing.p);
     const boxW = Math.min(plotW - 8, drawing.text.length * 6.2 + 14);
     const boxX = clamp(rawX - 4, 4, Math.max(4, plotW - boxW - 4));
-    const boxY = clamp(rawY - 24, TOP_PAD + 2, PLOT_BOTTOM - 20);
+    const boxY = clamp(rawY - 24, TOP_PAD + 2, plotBottom - 20);
     return (
       <g key={drawing.id}>
         <rect
@@ -688,7 +701,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   if (pendingAnchor) {
     const offset = findCandleIndex(pendingAnchor.t) - start;
     const y = yForPrice(pendingAnchor.p);
-    if (offset >= 0 && offset < count && y >= TOP_PAD && y <= PLOT_BOTTOM) {
+    if (offset >= 0 && offset < count && y >= TOP_PAD && y <= plotBottom) {
       pendingNode = (
         <circle cx={xForOffset(offset)} cy={y} r={4.5} fill="rgba(91, 216, 255, 0.25)" stroke={DRAW_PENDING} strokeWidth={1.8} />
       );
@@ -711,7 +724,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
   else if (tool === 'text') hint = 'Text note: tap the chart where the note goes.';
 
   return (
-    <div className="candle-chart" ref={wrapRef}>
+    <div className="candle-chart">
       <div className="ohlc-bar" aria-label="Candle readout">
         <span className="ohlc-time">{fmtReadoutTime(activeCandle.t, timeframe)}</span>
         <span className="ohlc-item">
@@ -736,12 +749,13 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
         </span>
       </div>
 
+      <div className="candle-stage" ref={stageRef}>
       <svg
         ref={svgRef}
         className="candle-svg"
         width={width}
-        height={CHART_HEIGHT}
-        viewBox={`0 0 ${width} ${CHART_HEIGHT}`}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={`${symbol} candlestick chart, ${timeframe} timeframe`}
         style={{ cursor: tool === 'pan' ? 'grab' : 'crosshair' }}
@@ -753,15 +767,15 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
       >
         <defs>
           <clipPath id={`plot-clip-${uid}`}>
-            <rect x={0} y={TOP_PAD} width={plotW} height={PRICE_H} />
+            <rect x={0} y={TOP_PAD} width={plotW} height={priceH} />
           </clipPath>
           <clipPath id={`vol-clip-${uid}`}>
-            <rect x={0} y={VOL_TOP} width={plotW} height={VOL_H} />
+            <rect x={0} y={volTop} width={plotW} height={volH} />
           </clipPath>
         </defs>
 
-        <rect x={0} y={TOP_PAD} width={plotW} height={PRICE_H} fill="rgba(7, 12, 21, 0.42)" />
-        <rect x={0} y={VOL_TOP} width={plotW} height={VOL_H} fill="rgba(7, 12, 21, 0.3)" />
+        <rect x={0} y={TOP_PAD} width={plotW} height={priceH} fill="rgba(7, 12, 21, 0.42)" />
+        <rect x={0} y={volTop} width={plotW} height={volH} fill="rgba(7, 12, 21, 0.3)" />
 
         {priceTicks.map((tick, index) => (
           <g key={`price-${index}`}>
@@ -796,7 +810,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
                 x1={x}
                 x2={x}
                 y1={TOP_PAD}
-                y2={VOL_BOTTOM}
+                y2={volBottom}
                 stroke="rgba(148, 163, 184, 0.075)"
                 strokeWidth={1}
                 strokeDasharray="2 8"
@@ -804,7 +818,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
               {tick.candle && (
                 <text
                   x={labelX}
-                  y={VOL_BOTTOM + 15}
+                  y={volBottom + 15}
                   textAnchor={textAnchor}
                   fontSize={9.5}
                   fill="var(--muted)"
@@ -819,7 +833,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
 
         <text
           x={plotW + 6}
-          y={VOL_TOP + 10}
+          y={volTop + 10}
           fontSize={8.5}
           fill="var(--faint)"
           fontFamily="var(--font-mono)"
@@ -831,6 +845,9 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
           visible={visible}
           bounds={bounds}
           plotW={plotW}
+          priceH={priceH}
+          volH={volH}
+          volBottom={volBottom}
           cw={cw}
           bodyW={bodyW}
           plotClipId={`plot-clip-${uid}`}
@@ -856,7 +873,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
             />
             <rect
               x={plotW + 2}
-              y={clamp(lastCloseY - 8.5, TOP_PAD, PLOT_BOTTOM - 17)}
+              y={clamp(lastCloseY - 8.5, TOP_PAD, plotBottom - 17)}
               width={AXIS_W - 5}
               height={17}
               rx={4}
@@ -864,7 +881,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
             />
             <text
               x={plotW + 4 + (AXIS_W - 9) / 2}
-              y={clamp(lastCloseY - 8.5, TOP_PAD, PLOT_BOTTOM - 17) + 12}
+              y={clamp(lastCloseY - 8.5, TOP_PAD, plotBottom - 17) + 12}
               textAnchor="middle"
               fontSize={9.5}
               fontWeight={700}
@@ -882,7 +899,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
               x1={xForOffset(hoverOffset)}
               x2={xForOffset(hoverOffset)}
               y1={TOP_PAD}
-              y2={VOL_BOTTOM}
+              y2={volBottom}
               stroke="rgba(226, 235, 248, 0.38)"
               strokeWidth={1}
               strokeDasharray="4 4"
@@ -898,7 +915,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
             />
             <rect
               x={plotW + 2}
-              y={clamp(hover.y - 8.5, TOP_PAD, PLOT_BOTTOM - 17)}
+              y={clamp(hover.y - 8.5, TOP_PAD, plotBottom - 17)}
               width={AXIS_W - 5}
               height={17}
               rx={4}
@@ -907,7 +924,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
             />
             <text
               x={plotW + 4 + (AXIS_W - 9) / 2}
-              y={clamp(hover.y - 8.5, TOP_PAD, PLOT_BOTTOM - 17) + 12}
+              y={clamp(hover.y - 8.5, TOP_PAD, plotBottom - 17) + 12}
               textAnchor="middle"
               fontSize={9.5}
               fontWeight={600}
@@ -918,7 +935,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
             </text>
             <rect
               x={clamp(xForOffset(hoverOffset) - 38, 0, plotW - 76)}
-              y={VOL_BOTTOM + 3}
+              y={volBottom + 3}
               width={76}
               height={16}
               rx={4}
@@ -927,7 +944,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
             />
             <text
               x={clamp(xForOffset(hoverOffset) - 38, 0, plotW - 76) + 38}
-              y={VOL_BOTTOM + 14.5}
+              y={volBottom + 14.5}
               textAnchor="middle"
               fontSize={9}
               fill="var(--text)"
@@ -938,6 +955,7 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
           </g>
         )}
       </svg>
+      </div>
 
       <div className="chart-draw-toolbar" role="toolbar" aria-label="Chart drawing tools">
         {toolButtons.map((item) => {

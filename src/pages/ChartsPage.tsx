@@ -5,6 +5,8 @@ import {
   ExternalLink,
   Info,
   Loader2,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   Search,
   WifiOff,
@@ -14,6 +16,7 @@ import { apiGet, errorMessage } from '../api';
 import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { CandleChart } from '../components/CandleChart';
 import { fmtChangeAmount, fmtPercent, fmtPrice, toneClass } from '../format';
+import { useChartFullscreen } from '../hooks';
 import { useWatchlists } from '../WatchlistContext';
 import type { CandleTimeframe, CandlesResponse, LatestCandleResponse, SearchResult } from '../types';
 
@@ -65,6 +68,12 @@ export default function ChartsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const dataRef = useRef<CandlesResponse | null>(null);
   const seriesKeyRef = useRef('');
+  const {
+    ref: chartRef,
+    active: chartFullscreen,
+    enter: enterFullscreen,
+    exit: exitFullscreen,
+  } = useChartFullscreen<HTMLElement>();
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -383,7 +392,11 @@ export default function ChartsPage() {
         )}
       </div>
 
-      <section className="card chart-viewer" aria-label={`${activeSymbol} chart`}>
+      <section
+        ref={chartRef}
+        className={`card chart-viewer ${chartFullscreen ? 'is-chart-fullscreen' : ''}`}
+        aria-label={`${activeSymbol} chart`}
+      >
         <div className="chart-viewer-head">
           <div className="chart-viewer-title">
             <div className="chart-viewer-symbol-line">
@@ -405,13 +418,30 @@ export default function ChartsPage() {
               </p>
             )}
           </div>
-          <div className="chart-viewer-quote">
-            <strong>{fmtPrice(data?.last, data?.currency || 'USD')}</strong>
-            {change !== null && (
-              <span className={`chart-viewer-change ${toneClass(change)}`}>
-                {fmtChangeAmount(change, data?.currency || 'USD')} ({fmtPercent(changePercent)})
-              </span>
-            )}
+          <div className="chart-viewer-side">
+            <div className="chart-viewer-quote">
+              <strong>{fmtPrice(data?.last, data?.currency || 'USD')}</strong>
+              {change !== null && (
+                <span className={`chart-viewer-change ${toneClass(change)}`}>
+                  {fmtChangeAmount(change, data?.currency || 'USD')} ({fmtPercent(changePercent)})
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="chart-fs-btn"
+              onClick={chartFullscreen ? exitFullscreen : enterFullscreen}
+              disabled={!chartFullscreen && (!data || candles.length === 0)}
+              aria-label={chartFullscreen ? 'Exit fullscreen chart' : 'Fullscreen chart'}
+              title={chartFullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen chart'}
+            >
+              {chartFullscreen ? (
+                <Minimize2 size={15} aria-hidden="true" />
+              ) : (
+                <Maximize2 size={15} aria-hidden="true" />
+              )}
+              <span>{chartFullscreen ? 'Exit' : 'Fullscreen'}</span>
+            </button>
           </div>
         </div>
 

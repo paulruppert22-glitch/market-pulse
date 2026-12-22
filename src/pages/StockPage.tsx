@@ -11,6 +11,8 @@ import {
   Gauge,
   Info,
   Loader2,
+  Maximize2,
+  Minimize2,
   PieChart,
   Plus,
   RefreshCw,
@@ -43,6 +45,7 @@ import {
   isNumber,
   toneClass,
 } from '../format';
+import { useChartFullscreen } from '../hooks';
 import { toast } from '../toast';
 import { useWatchlists } from '../WatchlistContext';
 import type {
@@ -138,6 +141,12 @@ function StockPageContent({ symbol }: { symbol: string }) {
   const newsInFlight = useRef(false);
   const analysisSectionRef = useRef<HTMLElement | null>(null);
   const scrolledForFocus = useRef(false);
+  const {
+    ref: chartCardRef,
+    active: chartFullscreen,
+    enter: enterChartFullscreen,
+    exit: exitChartFullscreen,
+  } = useChartFullscreen<HTMLElement>();
 
   const { marketCap, peRatio, peBasis, avgVolume30 } = overview || ({} as Partial<Overview>);
 
@@ -632,7 +641,35 @@ function StockPageContent({ symbol }: { symbol: string }) {
 
           <div className="detail-grid">
             {/* ---------- Price chart ---------- */}
-            <section className="card chart-card" aria-label="Price chart">
+            <section
+              ref={chartCardRef}
+              className={`card chart-card ${chartFullscreen ? 'is-chart-fullscreen' : ''}`}
+              aria-label="Price chart"
+            >
+              {chartFullscreen && (
+                <div className="stock-chart-fs-head">
+                  <div className="stock-chart-fs-title">
+                    <strong>{overview.symbol}</strong>
+                    <span>{overview.name}</span>
+                  </div>
+                  <div className="stock-chart-fs-quote">
+                    <strong>{fmtPrice(topPrice, currency)}</strong>
+                    <span className={toneClass(topChangePct)}>
+                      {fmtChangeAmount(topChange, currency)} ({fmtPercent(topChangePct)})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="chart-fs-btn"
+                    onClick={exitChartFullscreen}
+                    aria-label="Exit fullscreen chart"
+                    title="Exit fullscreen (Esc)"
+                  >
+                    <Minimize2 size={15} aria-hidden="true" />
+                    <span>Exit</span>
+                  </button>
+                </div>
+              )}
               <div className="chart-head">
                 <div className="chart-title-block">
                   <p className="section-kicker">PRICE CHART</p>
@@ -658,6 +695,19 @@ function StockPageContent({ symbol }: { symbol: string }) {
                     </button>
                   ))}
                 </div>
+                {!chartFullscreen && (
+                  <button
+                    type="button"
+                    className="chart-fs-btn"
+                    onClick={enterChartFullscreen}
+                    disabled={!chart}
+                    aria-label="Fullscreen chart"
+                    title="Fullscreen chart"
+                  >
+                    <Maximize2 size={15} aria-hidden="true" />
+                    <span>Fullscreen</span>
+                  </button>
+                )}
               </div>
 
               {chartLoading && !chart ? (

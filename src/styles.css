@@ -143,7 +143,7 @@ h1 {
 
 .page {
   padding-top: calc(12px + env(safe-area-inset-top, 0px));
-  animation: page-in 0.28s ease both;
+  animation: page-in 0.28s ease;
 }
 
 @keyframes page-in {
@@ -6384,6 +6384,309 @@ a.holding-symbol:hover {
 @media (min-width: 720px) {
   .chart-viewer {
     padding: 16px 16px 18px;
+  }
+}
+
+/* ---------- Chart fullscreen ---------- */
+
+/* A transformed ancestor would anchor position: fixed to the page instead of the viewport. */
+.mp-chart-fullscreen-open .page {
+  transform: none !important;
+}
+
+.candle-stage {
+  position: relative;
+  width: 100%;
+  height: 340px;
+  min-width: 0;
+}
+
+.candle-stage .candle-svg {
+  height: 100%;
+}
+
+.chart-fs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(15, 23, 38, 0.72);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chart-fs-btn:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chart-fs-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chart-fs-btn svg {
+  flex-shrink: 0;
+}
+
+.chart-viewer-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.chart-viewer.is-chart-fullscreen,
+.chart-card.is-chart-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: linear-gradient(180deg, #0d1728, #070b12 55%);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chart-viewer.is-chart-fullscreen {
+  padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px))
+    calc(8px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+}
+
+.chart-card.is-chart-fullscreen {
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px))
+    calc(10px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+}
+
+.chart-viewer.is-chart-fullscreen .chart-viewer-head {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-viewer-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-viewer-symbol-line h2 {
+  font-size: 22px;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-viewer-name,
+.chart-viewer.is-chart-fullscreen .chart-viewer-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-viewer-side {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-viewer-quote strong {
+  font-size: 16px;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-fs-btn,
+.chart-card.is-chart-fullscreen .chart-fs-btn {
+  min-height: 34px;
+  padding: 0 11px;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.chart-viewer.is-chart-fullscreen .chart-tf-tabs {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-tf-tabs .range-tab {
+  height: 32px;
+  font-size: 11px;
+}
+
+.chart-viewer.is-chart-fullscreen .chart-note {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+
+.chart-viewer.is-chart-fullscreen .candle-chart {
+  flex: 1 0 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 420px;
+  margin-top: 0;
+}
+
+.chart-viewer.is-chart-fullscreen .candle-stage {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 240px;
+}
+
+.chart-viewer.is-chart-fullscreen .ohlc-bar,
+.chart-viewer.is-chart-fullscreen .chart-draw-toolbar,
+.chart-viewer.is-chart-fullscreen .chart-tool-hint,
+.chart-viewer.is-chart-fullscreen .chart-text-editor {
+  flex: 0 0 auto;
+}
+
+.stock-chart-fs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-bottom: 8px;
+}
+
+.stock-chart-fs-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stock-chart-fs-title strong {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.stock-chart-fs-title span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stock-chart-fs-quote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  gap: 1px;
+  font-family: var(--font-mono);
+}
+
+.stock-chart-fs-quote strong {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.stock-chart-fs-quote span {
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stock-chart-fs-quote span.up {
+  color: var(--up);
+}
+
+.stock-chart-fs-quote span.down {
+  color: var(--down);
+}
+
+.stock-chart-fs-quote span.flat {
+  color: var(--muted);
+}
+
+.chart-card.is-chart-fullscreen .chart-head {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+
+.chart-card.is-chart-fullscreen .chart-title-block {
+  display: none;
+}
+
+.chart-card.is-chart-fullscreen .range-tabs {
+  display: flex;
+  width: 100%;
+}
+
+.chart-card.is-chart-fullscreen .range-tab {
+  flex: 1;
+  height: 32px;
+}
+
+.chart-card.is-chart-fullscreen .chart-wrap {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-height: 320px;
+}
+
+.chart-card.is-chart-fullscreen .chart-canvas {
+  flex: 1 1 0;
+  min-height: 260px;
+}
+
+.chart-card.is-chart-fullscreen .price-chart-svg {
+  height: 100%;
+  min-height: 260px;
+}
+
+.chart-card.is-chart-fullscreen .chart-foot {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+@media (max-width: 359px) {
+  .chart-viewer.is-chart-fullscreen .chart-draw-toolbar {
+    gap: 3px;
+  }
+
+  .chart-viewer.is-chart-fullscreen .chart-tool-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+  }
+}
+
+@media (max-height: 640px) {
+  .chart-viewer.is-chart-fullscreen .candle-chart {
+    min-height: 340px;
+  }
+
+  .chart-viewer.is-chart-fullscreen .candle-stage {
+    min-height: 180px;
+  }
+
+  .chart-viewer.is-chart-fullscreen .chart-tool-hint {
+    margin-top: 4px;
   }
 }
 
