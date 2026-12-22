@@ -254,3 +254,96 @@ export function describeAlertRule(alert: AlertRule): string {
   }
   return `${option.shortLabel} ${fmtPrice(alert.value, 'USD')}`;
 }
+
+// ---------- Portfolio helpers ----------
+
+export function fmtQuantity(value: number | null | undefined): string {
+  if (!isNumber(value)) return 'N/A';
+  return value.toLocaleString('en-US', { maximumFractionDigits: value >= 1 ? 5 : 8 });
+}
+
+// Parses typed numbers with US or German separators, e.g. 1,234.56 or 1.234,56. Matches the server rules.
+export function parseDecimalInput(raw: string): number | null {
+  if (typeof raw !== 'string') return null;
+  let text = raw.trim();
+  if (!text) return null;
+  text = text
+    .replace(/[$€£¥]/g, '')
+    .replace(/[\s\u00a0\u202f']/g, '')
+    .replace(/[.,]+$/, '');
+  if (!/^\d[\d.,]*$/.test(text)) return null;
+  const hasDot = text.includes('.');
+  const hasComma = text.includes(',');
+  if (hasDot && hasComma) {
+    if (text.lastIndexOf(',') > text.lastIndexOf('.')) text = text.replace(/\./g, '').replace(',', '.');
+    else text = text.replace(/,/g, '');
+  } else if (hasComma) {
+    const parts = text.split(',');
+    if (parts.length > 2) {
+      if (!parts.slice(1).every((part) => part.length === 3)) return null;
+      text = parts.join('');
+    } else {
+      const [intPart, frac] = parts;
+      if (!frac) return null;
+      if (frac.length === 3 && intPart.length >= 1 && intPart.length <= 3 && !/^0+$/.test(intPart)) text = `${intPart}${frac}`;
+      else text = `${intPart}.${frac}`;
+    }
+  } else if (hasDot) {
+    const parts = text.split('.');
+    if (parts.length > 2) {
+      if (!parts.slice(1).every((part) => part.length === 3)) return null;
+      text = parts.join('');
+    } else {
+      const [intPart, frac] = parts;
+      if (!frac) return null;
+      if (frac.length === 3 && intPart.length >= 1 && intPart.length <= 3 && !/^0+$/.test(intPart)) text = `${intPart}${frac}`;
+      else text = `${intPart}.${frac}`;
+    }
+  }
+  if (!/^\d+(?:\.\d+)?$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function localTodayString(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function dateIsValidIso(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export function fmtShortDate(value: string | null | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+  if (!match) return value || 'N/A';
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function heldDuration(value: string, now = Date.now()): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+  if (!match) return '';
+  const start = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const current = new Date(now);
+  const todayUtc = Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate());
+  const days = Math.floor((todayUtc - start) / 86400000);
+  if (days <= 0) return 'today';
+  if (days === 1) return '1 day ago';
+  if (days < 60) return `${days} days ago`;
+  if (days < 730) {
+    const months = Math.round(days / 30.44);
+    return `${months} months ago`;
+  }
+  const years = days / 365.25;
+  return `${years.toFixed(years < 10 ? 1 : 0)} years ago`;
+}

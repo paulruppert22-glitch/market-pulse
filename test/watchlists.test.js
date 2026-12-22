@@ -223,6 +223,11 @@ test('Named watchlists: migration, CRUD, limits, alerts, and per-user isolation'
       ['DELETE', '/api/watchlists/some-id'],
       ['POST', '/api/watchlists/some-id/symbols', { symbol: 'AAPL' }],
       ['DELETE', '/api/watchlists/some-id/symbols/AAPL'],
+      ['GET', '/api/portfolio'],
+      ['GET', '/api/portfolio/overview'],
+      ['POST', '/api/portfolio', { symbol: 'AAPL', quantity: 1, buyPrice: 10, buyDate: '2026-01-01' }],
+      ['PUT', '/api/portfolio/some-id', { quantity: 2 }],
+      ['DELETE', '/api/portfolio/some-id'],
     ];
     for (const [method, route, body] of routes) {
       const res = await request(method, route, { body });

@@ -1,9 +1,10 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, Newspaper, Sparkles, Star } from 'lucide-react';
+import { Bell, Newspaper, PieChart, Sparkles, Star } from 'lucide-react';
 import { useAlerts } from '../AlertsContext';
 
 const TABS = [
   { to: '/', label: 'Watchlist', icon: Star },
+  { to: '/portfolio', label: 'Portfolio', icon: PieChart },
   { to: '/news', label: 'News', icon: Newspaper },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/analysis', label: 'Analysis', icon: Sparkles },

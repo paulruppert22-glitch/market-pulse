@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MAX_HOLDINGS, sanitizeStoredHolding } from './holdings.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -42,7 +43,23 @@ function defaultUserState() {
     alerts: [],
     notifications: [],
     pushSubscriptions: [],
+    portfolio: [],
   };
+}
+
+function normalizePortfolio(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seenIds = new Set();
+  for (const item of raw) {
+    const holding = sanitizeStoredHolding(item);
+    if (!holding) continue;
+    if (seenIds.has(holding.id)) holding.id = crypto.randomUUID();
+    seenIds.add(holding.id);
+    out.push(holding);
+    if (out.length >= MAX_HOLDINGS) break;
+  }
+  return out;
 }
 
 // Converts the old single watchlist into the first named list. New-format lists are kept as-is.
@@ -124,6 +141,7 @@ function normalizeUserState(raw) {
       ? raw.notifications.filter((item) => item && typeof item === 'object').slice(0, MAX_NOTIFICATIONS)
       : [],
     pushSubscriptions: normalizePushSubscriptions(raw.pushSubscriptions),
+    portfolio: normalizePortfolio(raw.portfolio),
   };
 }
 

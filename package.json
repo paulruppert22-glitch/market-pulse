@@ -18,11 +18,13 @@
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.1.1",
     "@fontsource-variable/space-grotesk": "^5.1.1",
+    "@tesseract.js-data/eng": "^1.0.0",
     "express": "^4.21.2",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
+    "tesseract.js": "^7.0.0",
     "web-push": "^3.6.7"
   },
   "devDependencies": {

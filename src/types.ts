@@ -212,9 +212,95 @@ export interface NewsResponse {
   updatedAt: number;
 }
 
+export interface HoldingMutationResponse {
+  holding: Holding;
+  holdings: Holding[];
+}
+
 export interface AnalysesResponse {
   analyses: Analysis[];
   failed: { symbol: string; error: string }[];
   symbols: string[];
   updatedAt: number;
+}
+
+export type HoldingInputMode = 'shares' | 'amount';
+
+export interface Holding {
+  id: string;
+  symbol: string;
+  quantity: number;
+  buyPrice: number;
+  buyDate: string;
+  note: string;
+  broker: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PortfolioHoldingRow extends Holding {
+  name: string;
+  priceAvailable: boolean;
+  price: number | null;
+  previousClose: number | null;
+  change: number | null;
+  changePercent: number | null;
+  currency: string;
+  currentValue: number | null;
+  invested: number | null;
+  profitLoss: number | null;
+  profitLossPercent: number | null;
+  todayChange: number | null;
+  todayChangePercent: number | null;
+  allocationPercent: number | null;
+  message: string | null;
+  source: string | null;
+}
+
+export interface PortfolioSummary {
+  totalCurrentValue: number;
+  totalInvested: number;
+  totalProfitLoss: number;
+  totalProfitLossPercent: number | null;
+  todayChange: number;
+  todayChangePercent: number | null;
+  holdingCount: number;
+  pricedCount: number;
+  excludedCount: number;
+  currency: string;
+}
+
+export interface PortfolioOverviewResponse {
+  holdings: PortfolioHoldingRow[];
+  missing: { id: string; symbol: string }[];
+  summary: PortfolioSummary;
+  updatedAt: number;
+  refreshMs: number;
+}
+
+export interface PortfolioListResponse {
+  holdings: Holding[];
+  updatedAt: number;
+}
+
+export interface PortfolioMutationResponse {
+  holding?: Holding;
+  holdings: Holding[];
+  added?: number;
+  addedHoldings?: Holding[];
+}
+
+export interface ScreenshotRow {
+  symbol: string;
+  name: string;
+  quantity: number | null;
+  buyPrice: number | null;
+  buyDate: string | null;
+  rawText: string;
+}
+
+export interface ScreenshotImportResponse {
+  rows: ScreenshotRow[];
+  rawText: string;
+  message: string | null;
 }

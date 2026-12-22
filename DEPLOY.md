@@ -89,7 +89,7 @@ Do not set `PORT`. Railway sets it for you. Leave VAPID keys unset; the server c
 3. Set **Mount Path** to `/data` exactly.
 4. Save.
 
-The free volume is 0.5 GB. That is enough for accounts, sessions, up to 10 watchlists per user, alerts, notifications, and push data. Existing accounts migrate automatically: the old watchlist becomes the first list, named "My Watchlist".
+The free volume is 0.5 GB. That is enough for accounts, sessions, up to 10 watchlists per user, alerts, notifications, push data, and the saved portfolio holdings. Existing accounts migrate automatically: the old watchlist becomes the first list, named "My Watchlist", and the portfolio starts empty. Portfolio screenshots for the import are read in memory and a private temp file, which is deleted right after reading. They are never saved to the volume.
 
 ### A7. Generate the public link and deploy
 
@@ -99,7 +99,8 @@ The free volume is 0.5 GB. That is enough for accounts, sessions, up to 10 watch
 4. If the service does not deploy by itself, tap **Deploy**, or open the three-dot menu and tap **Redeploy**.
 5. Wait until the build and deploy finish with a green status.
 6. Open the link in Safari. Check the lock icon, create an account, add a ticker, and test an alert. On the Watchlist page, try creating and switching lists. Tap the three-dot menu, tap **Change priority**, and move a list up or down with the arrows. Open **News**, tap **My Stocks**, and check that stories from the top list come first and lower lists show less news. On a stock page, drag on the chart and check that the top price follows your finger, then returns to the live price when you let go.
-7. To check the server, open the link with `/api/health` at the end. It should show `"ok":true`.
+7. Open the new **Portfolio** tab. Tap **Add holding** and add one holding with **Shares** (for example 10 AAPL at $200) and one with **Amount invested** (for example $500 at $210; the form shows the number of shares it works out). Check the total value, profit or loss, today's change, and the allocation bar. Edit and delete a holding. Tap **Import from screenshot** and pick a PNG or JPG screenshot of a portfolio. Check the preview rows, tap **Show what I read** to see the OCR text, and tap **Add to portfolio**. Nothing is saved before that last tap. Prices update every 5 seconds.
+8. The screenshot reader uses `tesseract.js` from npm with the language data in `@tesseract.js-data/eng`. Both install with `npm ci`. No system package, no account, and no Dockerfile change are needed. The first import can take a few seconds. To check the server, open the link with `/api/health` at the end. It should show `"ok":true`.
 
 ### A8. Turn on iPhone notifications
 

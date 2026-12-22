@@ -199,6 +199,13 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
       ['GET', '/api/stocks/AAPL/overview'],
       ['GET', '/api/news'],
       ['GET', '/api/news?scope=watchlist'],
+      ['GET', '/api/portfolio'],
+      ['GET', '/api/portfolio/overview'],
+      ['POST', '/api/portfolio', { symbol: 'AAPL', quantity: 1, buyPrice: 10, buyDate: '2026-01-01' }],
+      ['POST', '/api/portfolio/import', { rows: [] }],
+      ['POST', '/api/portfolio/import/screenshot', {}],
+      ['PUT', '/api/portfolio/some-id', { quantity: 2 }],
+      ['DELETE', '/api/portfolio/some-id'],
     ];
     for (const [method, route, body] of routes) {
       const res = await request(method, route, { body });

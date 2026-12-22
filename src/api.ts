@@ -68,6 +68,33 @@ export function apiSend<T>(path: string, method: 'POST' | 'PUT' | 'DELETE' | 'PA
   });
 }
 
+// Sends an image file as the raw request body (used by the portfolio screenshot import).
+export async function apiUpload<T>(path: string, file: Blob, contentType: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 90000);
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { Accept: 'application/json', 'Content-Type': contentType },
+      body: file,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('Reading the screenshot took too long. Try again.', 0);
+    }
+    throw new ApiError('Cannot reach the Market Pulse server. Check your connection and try again.', 0);
+  } finally {
+    window.clearTimeout(timer);
+  }
+  if (res.status === 401) {
+    window.dispatchEvent(new Event('market-pulse-auth-expired'));
+  }
+  return parseResponse<T>(res);
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return 'Something went wrong. Try again.';

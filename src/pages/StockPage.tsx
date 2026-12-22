@@ -9,6 +9,7 @@ import {
   Gauge,
   Info,
   Loader2,
+  PieChart,
   Plus,
   RefreshCw,
   ShieldAlert,
@@ -439,6 +440,13 @@ function StockPageContent({ symbol }: { symbol: string }) {
               <button type="button" className="btn btn-primary btn-sm" onClick={() => setAlertOpen(true)}>
                 <BellPlus size={16} /> Set alert
               </button>
+              <Link
+                to={`/portfolio?add=${encodeURIComponent(symbol)}`}
+                className="btn btn-secondary btn-sm"
+                title={`Add ${symbol} to your portfolio`}
+              >
+                <PieChart size={15} /> Add to portfolio
+              </Link>
               {!inSelectedList && (
                 <button
                   type="button"

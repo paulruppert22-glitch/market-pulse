@@ -61,6 +61,19 @@ import {
   removePushSubscription,
   sendTestPush,
 } from './push.js';
+import {
+  PORTFOLIO_SCREENSHOT_MAX_BYTES,
+  buildPortfolioOverview,
+} from './holdings.js';
+import {
+  addHolding,
+  deleteHolding,
+  getHoldings,
+  importHoldings,
+  updateHolding,
+} from './portfolio.js';
+import { parseHoldingsFromText } from './portfolioParser.js';
+import { recognizeImageText } from './ocr.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -167,6 +180,7 @@ export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '32kb' }));
+const screenshotUpload = express.raw({ type: () => true, limit: PORTFOLIO_SCREENSHOT_MAX_BYTES });
 
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -613,6 +627,117 @@ app.get(
     }
   })
 );
+
+// ---------- Portfolio ----------
+function portfolioHttpError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function imageKind(buffer) {
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpeg';
+  return null;
+}
+
+async function handleScreenshotImport(req, res) {
+  const contentType = String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (contentType !== 'image/png' && contentType !== 'image/jpeg' && contentType !== 'image/jpg') {
+    throw portfolioHttpError(400, 'Choose a PNG or JPG screenshot.');
+  }
+  const buffer = Buffer.isBuffer(req.body) ? req.body : null;
+  if (!buffer || buffer.length === 0) {
+    throw portfolioHttpError(400, 'Choose a screenshot to import.');
+  }
+  if (buffer.length > PORTFOLIO_SCREENSHOT_MAX_BYTES) {
+    throw portfolioHttpError(413, 'That image is too large. Use a PNG or JPG screenshot up to 10 MB.');
+  }
+  if (!imageKind(buffer)) {
+    throw portfolioHttpError(400, 'That file is not a PNG or JPG image. Choose a screenshot in PNG or JPG format.');
+  }
+  let text = '';
+  try {
+    text = await recognizeImageText(buffer);
+  } catch (err) {
+    const wrapped = new Error(err.message || 'The screenshot could not be read right now. Try again or enter the holdings by hand.');
+    wrapped.status = Number(err.status) || 502;
+    throw wrapped;
+  }
+  const rows = parseHoldingsFromText(text);
+  const rawText = String(text || '').slice(0, 20000);
+  return res.json({
+    rows,
+    rawText,
+    message: rows.length
+      ? null
+      : 'We could not read any holdings from this screenshot. Enter them by hand instead.',
+  });
+}
+
+app.get('/api/portfolio', (req, res) => {
+  res.json({ holdings: getHoldings(req.user.id), updatedAt: Date.now() });
+});
+
+app.get(
+  '/api/portfolio/overview',
+  asyncRoute(async (req, res) => {
+    const holdings = getHoldings(req.user.id);
+    let quotes = new Map();
+    if (holdings.length) {
+      try {
+        const symbols = [...new Set(holdings.map((holding) => holding.symbol))];
+        const result = await getQuotes(symbols);
+        quotes = result.quotes;
+      } catch (err) {
+        console.warn(`[portfolio] live quotes failed: ${err.message}`);
+      }
+    }
+    res.json(buildPortfolioOverview(holdings, quotes));
+  })
+);
+
+app.post('/api/portfolio', (req, res) => {
+  res.status(201).json(addHolding(req.user.id, req.body || {}));
+});
+
+app.post('/api/portfolio/import', (req, res) => {
+  res.status(201).json(importHoldings(req.user.id, req.body?.rows));
+});
+
+app.post('/api/portfolio/import/screenshot', (req, res, next) => {
+  screenshotUpload(req, res, (err) => {
+    if (err) {
+      if (err.type === 'entity.too.large' || err.status === 413) {
+        return res
+          .status(413)
+          .json({ error: 'That image is too large. Use a PNG or JPG screenshot up to 10 MB.' });
+      }
+      return next(err);
+    }
+    return handleScreenshotImport(req, res).catch(next);
+  });
+});
+
+app.put('/api/portfolio/:id', (req, res) => {
+  res.json(updateHolding(req.user.id, req.params.id, req.body || {}));
+});
+
+app.delete('/api/portfolio/:id', (req, res) => {
+  res.json(deleteHolding(req.user.id, req.params.id));
+});
 
 // ---------- Alerts and notifications ----------
 app.get('/api/alerts', (req, res) => {
