@@ -79,6 +79,27 @@ export interface SearchResult {
   sector: string;
 }
 
+export interface DiscoveryItem {
+  symbol: string;
+  label: string;
+  description: string;
+  name: string;
+  exchange: string;
+}
+
+export interface DiscoveryGroup {
+  id: string;
+  title: string;
+  intro: string;
+  warning: string | null;
+  items: DiscoveryItem[];
+}
+
+export interface DiscoveryResponse {
+  leveragedWarning: string;
+  groups: DiscoveryGroup[];
+}
+
 export interface AnalysisReason {
   category: string;
   tone: 'positive' | 'negative' | 'neutral';

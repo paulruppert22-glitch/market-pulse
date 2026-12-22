@@ -195,6 +195,7 @@ test('Accounts, sessions, rate limits, and per-user isolation', async (t) => {
       ['POST', '/api/push/subscribe', {}],
       ['DELETE', '/api/push/subscribe', { endpoint: 'https://web.push.apple.com/none' }],
       ['POST', '/api/push/test', {}],
+      ['GET', '/api/discovery'],
       ['GET', '/api/search?q=apple'],
       ['GET', '/api/stocks/AAPL/overview'],
       ['GET', '/api/news'],

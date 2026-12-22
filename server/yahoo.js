@@ -1,5 +1,6 @@
 import { cached } from './cache.js';
 import { getJson } from './http.js';
+import { discoveryDirectoryEntries } from './discovery.js';
 import {
   getCnbcBatchQuotes,
   getCnbcFallbackChart,
@@ -74,6 +75,8 @@ const LOCAL_DIRECTORY = [
   { symbol: '^GSPC', name: 'S&P 500 Index', type: 'INDEX', exchange: 'INDEX' },
   { symbol: '^IXIC', name: 'NASDAQ Composite', type: 'INDEX', exchange: 'NASDAQ' },
   { symbol: '^DJI', name: 'Dow Jones Industrial Average', type: 'INDEX', exchange: 'NYSE' },
+  // Leveraged, inverse and factor funds from the Browse list, with their plain labels.
+  ...discoveryDirectoryEntries(),
 ];
 
 const TYPE_LABELS = {

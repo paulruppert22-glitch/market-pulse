@@ -224,10 +224,18 @@ export async function getCnbcSeries(symbol, rangeKey) {
           const bars = resample(raw, 15 * 60).slice(-96);
           return barsToSeries(bars);
         }
-        const raw = await fetchCnbcChartRaw('5D', normalized);
-        const sessions = regularSessionGroups(raw);
+        // CNBC's 5D feed has no bars for some funds. Its 1D feed holds several sessions of 1-minute bars.
+        let sessions = [];
+        try {
+          sessions = regularSessionGroups(await fetchCnbcChartRaw('5D', normalized));
+        } catch {
+          sessions = [];
+        }
         if (sessions.length) return barsToSeries(sessions[sessions.length - 1]);
-        const fallbackRaw = await fetchCnbcChartRaw('1D', normalized);
+        const fallbackRaw = await fetchCnbcChartRaw('1D', normalized).catch(() => null);
+        if (!fallbackRaw) throw new Error(`No CNBC chart data for ${normalized}`);
+        const fallbackSessions = regularSessionGroups(fallbackRaw);
+        if (fallbackSessions.length) return barsToSeries(fallbackSessions[fallbackSessions.length - 1]);
         return barsToSeries(resample(fallbackRaw, 5 * 60));
       }
 
@@ -237,14 +245,28 @@ export async function getCnbcSeries(symbol, rangeKey) {
           const bars = resample(raw, 30 * 60).slice(-240);
           return barsToSeries(bars);
         }
-        const raw = await fetchCnbcChartRaw('5D', normalized);
-        const sessions = regularSessionGroups(raw);
+        let raw = null;
+        try {
+          raw = await fetchCnbcChartRaw('5D', normalized);
+        } catch {
+          raw = null;
+        }
+        const fallbackRaw = raw || (await fetchCnbcChartRaw('1D', normalized).catch(() => null));
+        if (!fallbackRaw) throw new Error(`No CNBC chart data for ${normalized}`);
+        const sessions = regularSessionGroups(fallbackRaw);
         if (sessions.length) return barsToSeries(sessions.slice(-5).flat());
-        return barsToSeries(raw);
+        return barsToSeries(raw || fallbackRaw);
       }
 
       // CNBC's "1M" chart actually returns roughly a year of daily bars. Slice what each range needs.
-      const raw = await fetchCnbcChartRaw('1M', normalized);
+      // Retry once because the feed sometimes returns a short 503 error.
+      let raw = null;
+      try {
+        raw = await fetchCnbcChartRaw('1M', normalized);
+      } catch {
+        raw = await fetchCnbcChartRaw('1M', normalized).catch(() => null);
+      }
+      if (!raw) throw new Error(`No CNBC chart data for ${normalized}`);
       const count = key === '1m' ? 22 : key === '6m' ? 126 : 250;
       return barsToSeries(raw.slice(-count));
     },
@@ -274,7 +296,13 @@ async function buildCnbcQuote(symbol, raw) {
     err.status = 404;
     throw err;
   }
-  const spark = await getCnbcSeries(normalized, '1d');
+  // The quote itself is valid even when the chart feed has no bars for this fund.
+  let spark = { timestamps: [], opens: [], highs: [], lows: [], closes: [], volumes: [] };
+  try {
+    spark = await getCnbcSeries(normalized, '1d');
+  } catch {
+    spark = { timestamps: [], opens: [], highs: [], lows: [], closes: [], volumes: [] };
+  }
   const crypto = isCryptoSymbol(normalized) || raw.type === 'CURRENCY';
   const price = parseNumber(raw.last);
   const change = parseNumber(raw.change) ?? 0;

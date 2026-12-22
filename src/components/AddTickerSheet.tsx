@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Loader2, Plus, Search, X } from 'lucide-react';
+import { Check, Compass, Loader2, Plus, Search, TriangleAlert, X } from 'lucide-react';
 import { apiGet, apiSend, errorMessage } from '../api';
 import { useBodyLock, useEscape } from '../hooks';
 import { toast } from '../toast';
 import { useWatchlists } from '../WatchlistContext';
-import type { SearchResult, WatchlistItem } from '../types';
+import type { DiscoveryResponse, SearchResult, WatchlistItem } from '../types';
 
 interface AddTickerSheetProps {
   open: boolean;
@@ -17,6 +17,10 @@ interface AddTickerSheetProps {
 }
 
 const POPULAR = ['AAPL', 'MSFT', 'NVDA', 'TSLA', 'AMZN', 'GOOGL', 'META', 'SPY', 'QQQ', 'BTC-USD', 'ETH-USD'];
+
+let discoveryCache: DiscoveryResponse | null = null;
+
+type IdeaTab = 'popular' | 'browse';
 
 export function AddTickerSheet({
   open,
@@ -32,6 +36,12 @@ export function AddTickerSheet({
   const [searching, setSearching] = useState(false);
   const [addingSymbol, setAddingSymbol] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [ideaTab, setIdeaTab] = useState<IdeaTab>('popular');
+  const [discovery, setDiscovery] = useState<DiscoveryResponse | null>(discoveryCache);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [discoveryAttempt, setDiscoveryAttempt] = useState(0);
+  const [locallyAdded, setLocallyAdded] = useState<Set<string>>(new Set());
   const inputRef = useRef<HTMLInputElement>(null);
 
   useBodyLock(open);
@@ -46,9 +56,34 @@ export function AddTickerSheet({
     setError(null);
     setSearching(false);
     setAddingSymbol(null);
+    setLocallyAdded(new Set());
+    setDiscoveryError(null);
     const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 180);
     return () => window.clearTimeout(focusTimer);
   }, [open]);
+
+  // Load the Browse list once per session and keep it for the next sheet open.
+  useEffect(() => {
+    if (!open || discovery) return undefined;
+    let cancelled = false;
+    setDiscoveryLoading(true);
+    apiGet<DiscoveryResponse>('/api/discovery')
+      .then((data) => {
+        if (cancelled) return;
+        discoveryCache = data;
+        setDiscovery(data);
+        setDiscoveryError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setDiscoveryError(errorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setDiscoveryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, discovery, discoveryAttempt]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -80,14 +115,17 @@ export function AddTickerSheet({
     };
   }, [query, open]);
 
-  const existingSet = new Set(existingSymbols.map((item) => item.toUpperCase()));
+  const existingSet = new Set(
+    [...existingSymbols, ...Array.from(locallyAdded)].map((item) => item.toUpperCase())
+  );
+  const targetName = watchlistName || 'your watchlist';
 
-  const handleAdd = async (rawSymbol: string) => {
+  const handleAdd = async (rawSymbol: string, { keepOpen = false }: { keepOpen?: boolean } = {}) => {
     if (addingSymbol) return;
     const symbol = rawSymbol.trim().toUpperCase();
     if (!symbol) return;
     if (existingSet.has(symbol)) {
-      toast(`${symbol} is already in ${watchlistName || 'your watchlist'}.`, 'info');
+      toast(`${symbol} is already in ${targetName}.`, 'info');
       return;
     }
     setAddingSymbol(symbol);
@@ -102,9 +140,10 @@ export function AddTickerSheet({
         { symbol }
       );
       if (response.watchlists) syncWatchlists(response.watchlists);
+      setLocallyAdded((previous) => new Set(previous).add(symbol));
       toast(`${symbol} added to ${watchlistName || 'watchlist'}`, 'success');
       await onAdded(symbol);
-      onClose();
+      if (!keepOpen) onClose();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -116,6 +155,9 @@ export function AddTickerSheet({
 
   const trimmed = query.trim();
   const canDirectAdd = /^[A-Za-z0-9^][A-Za-z0-9.\-=^]{0,18}$/.test(trimmed);
+  const browseCount = discovery
+    ? discovery.groups.reduce((total, group) => total + group.items.length, 0)
+    : null;
 
   const sheet = (
     <div
@@ -155,7 +197,7 @@ export function AddTickerSheet({
               if (firstAvailable) void handleAdd(firstAvailable.symbol);
               else if (trimmed && canDirectAdd) void handleAdd(trimmed);
             }}
-            placeholder="Search a name or symbol, e.g. Apple or NVDA"
+            placeholder="Search a name or symbol"
             aria-label="Search stocks by name or symbol"
             autoComplete="off"
             autoCapitalize="characters"
@@ -175,31 +217,149 @@ export function AddTickerSheet({
         )}
 
         {!trimmed ? (
-          <div className="popular-block">
-            <p className="section-kicker">POPULAR TICKERS</p>
-            <div className="chip-grid">
-              {POPULAR.map((symbol) => {
-                const added = existingSet.has(symbol);
-                const busy = addingSymbol === symbol;
-                return (
-                  <button
-                    key={symbol}
-                    type="button"
-                    className={`ticker-chip-btn ${added ? 'is-added' : ''}`}
-                    onClick={() => void handleAdd(symbol)}
-                    disabled={Boolean(addingSymbol)}
-                  >
-                    {busy ? <Loader2 size={13} className="spin" /> : added ? <Check size={13} /> : <Plus size={13} />}
-                    {symbol}
-                  </button>
-                );
-              })}
+          <>
+            <div className="segmented add-sheet-tabs" role="tablist" aria-label="Add ticker ideas">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ideaTab === 'popular'}
+                className={`segment-btn ${ideaTab === 'popular' ? 'active' : ''}`}
+                onClick={() => setIdeaTab('popular')}
+              >
+                Popular
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={ideaTab === 'browse'}
+                className={`segment-btn ${ideaTab === 'browse' ? 'active' : ''}`}
+                onClick={() => setIdeaTab('browse')}
+              >
+                <Compass size={14} aria-hidden="true" />
+                Browse
+                {browseCount !== null && <span className="segment-count">{browseCount}</span>}
+              </button>
             </div>
-            <p className="sheet-note">
-              Search by company name or ticker. You can also add stocks, ETFs, indices and crypto
-              {watchlistName ? ` to ${watchlistName}` : ''}.
-            </p>
-          </div>
+
+            {ideaTab === 'popular' ? (
+              <div className="popular-block">
+                <p className="section-kicker">POPULAR TICKERS</p>
+                <div className="chip-grid">
+                  {POPULAR.map((symbol) => {
+                    const added = existingSet.has(symbol);
+                    const busy = addingSymbol === symbol;
+                    return (
+                      <button
+                        key={symbol}
+                        type="button"
+                        className={`ticker-chip-btn ${added ? 'is-added' : ''}`}
+                        onClick={() => void handleAdd(symbol)}
+                        disabled={Boolean(addingSymbol)}
+                      >
+                        {busy ? <Loader2 size={13} className="spin" /> : added ? <Check size={13} /> : <Plus size={13} />}
+                        {symbol}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="sheet-note">
+                  Search by company name or ticker. You can also add stocks, ETFs, indices and crypto
+                  {watchlistName ? ` to ${watchlistName}` : ''}.
+                </p>
+              </div>
+            ) : (
+              <div className="discovery-block">
+                {discoveryLoading && !discovery && (
+                  <div className="search-loading">
+                    <Loader2 size={18} className="spin" />
+                    <span>Loading the Browse list…</span>
+                  </div>
+                )}
+
+                {discoveryError && !discovery && (
+                  <div className="state-card error-card discovery-error">
+                    <p>{discoveryError}</p>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        setDiscoveryError(null);
+                        setDiscoveryAttempt((value) => value + 1);
+                      }}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {discovery && (
+                  <div className="discovery-list">
+                    {discovery.groups.map((group) => (
+                      <section className="discovery-group" key={group.id} aria-labelledby={`discovery-${group.id}`}>
+                        <h3 id={`discovery-${group.id}`} className="discovery-group-title">
+                          {group.title}
+                        </h3>
+                        {group.intro && <p className="discovery-group-intro">{group.intro}</p>}
+                        {group.warning && (
+                          <div className="discovery-warning" role="note">
+                            <TriangleAlert size={15} aria-hidden="true" />
+                            <span>{group.warning}</span>
+                          </div>
+                        )}
+                        <div className="discovery-items">
+                          {group.items.map((item) => {
+                            const added = existingSet.has(item.symbol);
+                            const busy = addingSymbol === item.symbol;
+                            return (
+                              <button
+                                key={item.symbol}
+                                type="button"
+                                className={`discovery-row ${added ? 'is-added' : ''}`}
+                                onClick={() => void handleAdd(item.symbol, { keepOpen: true })}
+                                disabled={Boolean(addingSymbol)}
+                                aria-label={
+                                  added
+                                    ? `${item.label} (${item.symbol}) is in ${targetName}`
+                                    : `Add ${item.label} (${item.symbol}) to ${targetName}`
+                                }
+                              >
+                                <span className="discovery-text">
+                                  <span className="discovery-name">
+                                    <strong>{item.label}</strong>{' '}
+                                    <span className="discovery-ticker">({item.symbol})</span>
+                                  </span>
+                                  <span className="discovery-desc">{item.description}</span>
+                                </span>
+                                <span className="discovery-side" aria-hidden="true">
+                                  {busy ? (
+                                    <Loader2 size={17} className="spin" />
+                                  ) : added ? (
+                                    <>
+                                      <Check size={15} />
+                                      <span>Added</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus size={16} />
+                                      <span>Add</span>
+                                    </>
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))}
+                    <p className="sheet-note discovery-footnote">
+                      Tap a fund to add it to {targetName}. You can add more than one. Search by name or ticker at any
+                      time. These funds are not financial advice.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
         ) : (
           <div className="search-results" aria-live="polite">
             {searching && results.length === 0 && (

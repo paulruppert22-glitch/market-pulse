@@ -12,6 +12,7 @@ import {
   searchSymbols,
 } from './yahoo.js';
 import { analyzeSymbol } from './analysis.js';
+import { listDiscovery } from './discovery.js';
 import { getMarketNews, getNewsForSymbols, getPerStockNews } from './news.js';
 import { applyNewsPriority, planWatchlistNews } from './newsPriority.js';
 import {
@@ -447,6 +448,11 @@ app.delete(
     res.json(removeWatchlistSymbol(req.user.id, list.id, symbol));
   })
 );
+
+// ---------- Discovery (Browse list for leveraged, inverse and factor funds) ----------
+app.get('/api/discovery', (req, res) => {
+  res.json(listDiscovery());
+});
 
 // ---------- Search ----------
 app.get(
