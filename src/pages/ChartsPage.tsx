@@ -15,7 +15,7 @@ import { AccountButton, AlertsBell, Brand } from '../components/Brand';
 import { CandleChart } from '../components/CandleChart';
 import { fmtChangeAmount, fmtPercent, fmtPrice, toneClass } from '../format';
 import { useWatchlists } from '../WatchlistContext';
-import type { CandleTimeframe, CandlesResponse, SearchResult } from '../types';
+import type { CandleTimeframe, CandlesResponse, LatestCandleResponse, SearchResult } from '../types';
 
 const TIMEFRAMES: { key: CandleTimeframe; label: string; hint: string }[] = [
   { key: '1d', label: '1D', hint: '1 day, 5-minute candles' },
@@ -24,7 +24,13 @@ const TIMEFRAMES: { key: CandleTimeframe; label: string; hint: string }[] = [
   { key: '5m', label: '5m', hint: '5-minute candles over 5 days' },
   { key: '15m', label: '15m', hint: '15-minute candles over 5 days' },
   { key: '1h', label: '1h', hint: '1-hour candles over recent days' },
+  { key: '1min', label: '1min', hint: '1-minute candles for recent trading' },
+  { key: '10s', label: '10s', hint: '10-second candles built from 1-minute bars' },
 ];
+
+// Which timeframes use the small last-candle refresh instead of reloading the full series.
+const TAIL_REFRESH_MS: Partial<Record<CandleTimeframe, number>> = { '10s': 3000, '1min': 5000 };
+const MAX_CLIENT_CANDLES = 300;
 
 const SYMBOL_PATTERN = /^[A-Z0-9^][A-Z0-9.\-=^]{0,18}$/;
 
@@ -34,6 +40,8 @@ function cleanSymbol(value: string | undefined): string {
 }
 
 function intervalLabel(interval: string): string {
+  if (interval === '10s') return '10-second candles';
+  if (interval === '1m') return '1-minute candles';
   if (interval === '1d') return 'Daily candles';
   if (interval === '60m' || interval === '1h') return '1-hour candles';
   if (interval === '30m') return '30-minute candles';
@@ -113,6 +121,7 @@ export default function ChartsPage() {
   useEffect(() => {
     let cancelled = false;
     const key = `${activeSymbol}|${timeframe}`;
+    const tailMs = TAIL_REFRESH_MS[timeframe];
     if (seriesKeyRef.current !== key) {
       seriesKeyRef.current = key;
       dataRef.current = null;
@@ -141,20 +150,69 @@ export default function ChartsPage() {
       }
     };
 
+    // Fast charts (10s and 1min) keep the series in place and only merge the latest candle every few seconds.
+    const applyTail = (next: LatestCandleResponse) => {
+      if (!next.candle || !Number.isFinite(next.candle.t)) return;
+      setData((current) => {
+        if (!current || current.symbol !== activeSymbol || current.timeframe !== timeframe) return current;
+        const list = current.candles;
+        if (!list.length) return current;
+        const last = list[list.length - 1];
+        const candle = next.candle as LatestCandleResponse['candle'] & { t: number };
+        if (candle.t < last.t) return current;
+        const livePrice = Number.isFinite(next.last) ? next.last : current.last;
+        const prevClose =
+          Number.isFinite(next.previousClose) && next.previousClose > 0 ? next.previousClose : current.previousClose;
+        if (candle.t === last.t) {
+          const same =
+            candle.o === last.o && candle.h === last.h && candle.l === last.l && candle.c === last.c && candle.v === last.v;
+          if (same && livePrice === current.last && prevClose === current.previousClose) return current;
+          return { ...current, candles: [...list.slice(0, -1), candle], last: livePrice, previousClose: prevClose };
+        }
+        if (!Number.isFinite(candle.c)) return current;
+        return {
+          ...current,
+          candles: [...list, candle].slice(-MAX_CLIENT_CANDLES),
+          last: livePrice,
+          previousClose: prevClose,
+        };
+      });
+    };
+
+    const loadTail = async () => {
+      if (document.hidden) return;
+      try {
+        const next = await apiGet<LatestCandleResponse>(
+          `/api/stocks/${encodeURIComponent(activeSymbol)}/candles/latest?timeframe=${encodeURIComponent(timeframe)}`
+        );
+        if (cancelled) return;
+        applyTail(next);
+      } catch {
+        // Keep the chart as it is. The next tick tries again and the slow full reload still runs.
+      }
+    };
+
     void load(false);
-    const timer = window.setInterval(
-      () => {
-        if (!document.hidden) void load(true);
-      },
-      timeframe === '1m' ? 60000 : 15000
-    );
-    const onVisible = () => {
+    const fullEvery = tailMs || timeframe === '1m' ? 60000 : 15000;
+    const fullTimer = window.setInterval(() => {
       if (!document.hidden) void load(true);
+    }, fullEvery);
+    const tailTimer = tailMs
+      ? window.setInterval(() => {
+          void loadTail();
+        }, tailMs)
+      : 0;
+    const onVisible = () => {
+      if (!document.hidden) {
+        void load(true);
+        if (tailMs) void loadTail();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearInterval(fullTimer);
+      if (tailTimer) window.clearInterval(tailTimer);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [activeSymbol, timeframe, reloadKey]);
@@ -331,8 +389,12 @@ export default function ChartsPage() {
             <div className="chart-viewer-symbol-line">
               <h2>{activeSymbol}</h2>
               {data && (
-                <span className={`meta-chip ${data.intraday ? 'intraday-chip' : 'daily-chip'}`}>
-                  {data.intraday ? 'Intraday' : 'Daily'}
+                <span
+                  className={`meta-chip ${
+                    data.resampled ? 'resampled-chip' : data.intraday ? 'intraday-chip' : 'daily-chip'
+                  }`}
+                >
+                  {data.resampled ? 'Resampled' : data.intraday ? 'Intraday' : 'Daily'}
                 </span>
               )}
             </div>
@@ -395,7 +457,9 @@ export default function ChartsPage() {
 
       <p className="page-footnote">
         Candles come from Yahoo Finance, with CNBC as a backup. When intraday candles are not available, daily candles
-        are shown with a note. Drawings are saved only in this browser for each symbol. For information only — not
+        are shown with a note. The 10s chart is built from recent 1-minute bars (or 5-minute bars when 1-minute data is
+        missing), not from native 10-second data. Charts keep the latest 300 candles; 10s and 1min refresh only the last
+        candle every few seconds. Drawings are saved only in this browser for each symbol. For information only — not
         financial advice.
       </p>
     </div>

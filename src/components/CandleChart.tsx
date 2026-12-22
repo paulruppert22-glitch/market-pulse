@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useId,
@@ -42,7 +43,7 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 function defaultVisibleCount(total: number, timeframe: CandleTimeframe): number {
-  const wanted = timeframe === '1m' ? 22 : timeframe === '1d' ? 78 : 70;
+  const wanted = timeframe === '1m' ? 22 : timeframe === '1d' ? 78 : timeframe === '10s' ? 72 : 70;
   return Math.max(1, Math.min(total, wanted));
 }
 
@@ -110,6 +111,13 @@ function fmtAxisPrice(value: number): string {
 
 function fmtAxisTime(t: number, timeframe: CandleTimeframe): string {
   const date = new Date(t * 1000);
+  if (timeframe === '10s') {
+    // 24-hour time keeps 10-second axis labels short enough for a phone screen.
+    return date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  }
+  if (timeframe === '1min') {
+    return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  }
   if (timeframe === '1d') {
     return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   }
@@ -120,6 +128,15 @@ function fmtReadoutTime(t: number, timeframe: CandleTimeframe): string {
   const date = new Date(t * 1000);
   if (timeframe === '1m') {
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+  if (timeframe === '10s') {
+    return date.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   }
   return date.toLocaleString('en-US', {
     month: 'short',
@@ -133,6 +150,73 @@ interface CandleChartProps {
   data: CandlesResponse;
   timeframe: CandleTimeframe;
 }
+
+interface CandleSeriesProps {
+  visible: Candle[];
+  bounds: { min: number; max: number; maxVol: number };
+  plotW: number;
+  cw: number;
+  bodyW: number;
+  plotClipId: string;
+  volClipId: string;
+}
+
+// The candle and volume marks use only the visible slice, view size and bounds as inputs.
+// Memoising this layer keeps pointer moves, crosshair updates and drawing edits cheap on a phone.
+const CandleSeries = memo(function CandleSeries({
+  visible,
+  bounds,
+  plotW,
+  cw,
+  bodyW,
+  plotClipId,
+  volClipId,
+}: CandleSeriesProps) {
+  const yForPrice = (price: number) => TOP_PAD + (1 - (price - bounds.min) / (bounds.max - bounds.min)) * PRICE_H;
+  const xForOffset = (offset: number) => (offset + 0.5) * cw;
+  return (
+    <>
+      <g clipPath={`url(#${volClipId})`}>
+        {visible.map((candle, offset) => {
+          const height = Math.max(0.6, (candle.v / bounds.maxVol) * (VOL_H - 4));
+          const x = xForOffset(offset);
+          const up = candle.c >= candle.o;
+          return (
+            <rect
+              key={`v-${candle.t}`}
+              x={x - bodyW / 2}
+              y={VOL_BOTTOM - height}
+              width={bodyW}
+              height={height}
+              fill={up ? 'var(--up)' : 'var(--down)'}
+              opacity={0.42}
+            />
+          );
+        })}
+      </g>
+      <g clipPath={`url(#${plotClipId})`}>
+        {visible.map((candle, offset) => {
+          const x = xForOffset(offset);
+          const yOpen = yForPrice(candle.o);
+          const yClose = yForPrice(candle.c);
+          const yHigh = yForPrice(candle.h);
+          const yLow = yForPrice(candle.l);
+          const up = candle.c >= candle.o;
+          const color = up ? 'var(--up)' : 'var(--down)';
+          const top = Math.min(yOpen, yClose);
+          const height = Math.max(1, Math.abs(yClose - yOpen));
+          const bodyX = clamp(x - bodyW / 2, 0, Math.max(0, plotW - bodyW));
+          return (
+            <g key={`c-${candle.t}`}>
+              <line x1={x} x2={x} y1={yHigh} y2={yLow} stroke={color} strokeWidth={1} />
+              <rect x={bodyX} y={top} width={bodyW} height={height} fill={color} rx={bodyW > 4 ? 0.8 : 0} />
+            </g>
+          );
+        })}
+      </g>
+    </>
+  );
+});
 
 export function CandleChart({ data, timeframe }: CandleChartProps) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -490,8 +574,9 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
     };
   });
 
-  const timeTicks = Array.from({ length: 5 }, (_, index) => {
-    const offset = Math.round((index / 4) * (count - 1));
+  const timeTickCount = timeframe === '10s' ? 4 : 5;
+  const timeTicks = Array.from({ length: timeTickCount }, (_, index) => {
+    const offset = Math.round((index / (timeTickCount - 1)) * (count - 1));
     return { offset, index, candle: visible[offset] };
   });
 
@@ -703,8 +788,8 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
 
         {timeTicks.map((tick) => {
           const x = xForOffset(tick.offset);
-          const textAnchor = tick.index === 0 ? 'start' : tick.index === 4 ? 'end' : 'middle';
-          const labelX = tick.index === 0 ? 2 : tick.index === 4 ? plotW - 2 : x;
+          const textAnchor = tick.index === 0 ? 'start' : tick.index === timeTickCount - 1 ? 'end' : 'middle';
+          const labelX = tick.index === 0 ? 2 : tick.index === timeTickCount - 1 ? plotW - 2 : x;
           return (
             <g key={`time-${tick.index}`}>
               <line
@@ -742,45 +827,15 @@ export function CandleChart({ data, timeframe }: CandleChartProps) {
           VOL
         </text>
 
-        <g clipPath={`url(#vol-clip-${uid})`}>
-          {visible.map((candle, offset) => {
-            const height = Math.max(0.6, (candle.v / bounds.maxVol) * (VOL_H - 4));
-            const x = xForOffset(offset);
-            const up = candle.c >= candle.o;
-            return (
-              <rect
-                key={`v-${candle.t}`}
-                x={x - bodyW / 2}
-                y={VOL_BOTTOM - height}
-                width={bodyW}
-                height={height}
-                fill={up ? 'var(--up)' : 'var(--down)'}
-                opacity={0.42}
-              />
-            );
-          })}
-        </g>
-
-        <g clipPath={`url(#plot-clip-${uid})`}>
-          {visible.map((candle, offset) => {
-            const x = xForOffset(offset);
-            const yOpen = yForPrice(candle.o);
-            const yClose = yForPrice(candle.c);
-            const yHigh = yForPrice(candle.h);
-            const yLow = yForPrice(candle.l);
-            const up = candle.c >= candle.o;
-            const color = up ? 'var(--up)' : 'var(--down)';
-            const top = Math.min(yOpen, yClose);
-            const height = Math.max(1, Math.abs(yClose - yOpen));
-            const bodyX = clamp(x - bodyW / 2, 0, Math.max(0, plotW - bodyW));
-            return (
-              <g key={`c-${candle.t}`}>
-                <line x1={x} x2={x} y1={yHigh} y2={yLow} stroke={color} strokeWidth={1} />
-                <rect x={bodyX} y={top} width={bodyW} height={height} fill={color} rx={bodyW > 4 ? 0.8 : 0} />
-              </g>
-            );
-          })}
-        </g>
+        <CandleSeries
+          visible={visible}
+          bounds={bounds}
+          plotW={plotW}
+          cw={cw}
+          bodyW={bodyW}
+          plotClipId={`plot-clip-${uid}`}
+          volClipId={`vol-clip-${uid}`}
+        />
 
         <g clipPath={`url(#plot-clip-${uid})`} className="chart-drawings">
           {drawingNodes}

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
   INDICES,
   getCandles,
+  getLatestCandle,
   getChart,
   getOverview,
   getQuote,
@@ -550,6 +551,28 @@ app.get(
     } catch (err) {
       const wrapped = new Error(err.message || 'Chart data is unavailable.');
       wrapped.status = /Unsupported chart range/.test(err.message) ? 400 : 502;
+      throw wrapped;
+    }
+  })
+);
+
+app.get(
+  '/api/stocks/:symbol/candles/latest',
+  asyncRoute(async (req, res) => {
+    const symbol = parseSymbolParam(req.params.symbol);
+    const timeframe = typeof req.query.timeframe === 'string' ? req.query.timeframe.toLowerCase() : '10s';
+    try {
+      const latest = await getLatestCandle(symbol, timeframe);
+      res.json(latest);
+    } catch (err) {
+      const wrapped = new Error(
+        err.status === 400
+          ? err.message
+          : looksNotFound(err.message)
+            ? `No chart data was found for ${symbol}.`
+            : err.message || `Chart data is unavailable for ${symbol} right now.`
+      );
+      wrapped.status = err.status === 400 ? 400 : looksNotFound(err.message) ? 404 : 502;
       throw wrapped;
     }
   })

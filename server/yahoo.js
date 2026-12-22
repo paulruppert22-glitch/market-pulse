@@ -2,6 +2,13 @@ import { cached } from './cache.js';
 import { getJson } from './http.js';
 import { discoveryDirectoryEntries } from './discovery.js';
 import {
+  MAX_CANDLES,
+  applyLatestQuote,
+  capCandles,
+  resampleIntoSubBuckets,
+  tailTimeframeConfig,
+} from './candles.js';
+import {
   getCnbcBatchQuotes,
   getCnbcFallbackCandles,
   getCnbcFallbackChart,
@@ -38,7 +45,8 @@ export const RANGE_CONFIG = {
   '1y': { range: '1y', interval: '1d', ttl: 300000 },
 };
 
-// Candles for the Charts tab: 1D, 1W, 1M ranges plus intraday 5m, 15m and 1h candles.
+// Candles for the Charts tab: 1D, 1W, 1M ranges plus intraday 5m, 15m, 1h, 1min and 10s candles.
+// Yahoo has no native 10-second bars, so the 10s series is built from recent 1-minute bars.
 export const CANDLE_CONFIG = {
   '1d': { range: '1d', interval: '5m', ttl: 4000, intraday: true },
   '1w': { range: '5d', interval: '30m', ttl: 15000, intraday: true },
@@ -46,6 +54,16 @@ export const CANDLE_CONFIG = {
   '5m': { range: '5d', interval: '5m', ttl: 15000, intraday: true },
   '15m': { range: '5d', interval: '15m', ttl: 30000, intraday: true },
   '1h': { range: '1mo', interval: '60m', ttl: 60000, intraday: true },
+  '1min': { range: '1d', interval: '1m', ttl: 30000, intraday: true, outputInterval: '1m' },
+  '10s': {
+    range: '1d',
+    interval: '1m',
+    ttl: 30000,
+    intraday: true,
+    outputInterval: '10s',
+    resampleSeconds: 10,
+    note: '10-second candles are built from 1-minute bars, not native 10-second data.',
+  },
 };
 
 // Small built-in directory used when Yahoo search is rate-limited.
@@ -451,10 +469,11 @@ export async function getCandles(symbol, timeframe = '1d') {
   const key = String(timeframe || '1d').toLowerCase();
   const config = CANDLE_CONFIG[key];
   if (!config) {
-    const err = new Error('Unsupported chart timeframe. Use 1d, 1w, 1m, 5m, 15m, or 1h.');
+    const err = new Error('Unsupported chart timeframe. Use 1d, 1w, 1m, 5m, 15m, 1h, 1min, or 10s.');
     err.status = 400;
     throw err;
   }
+  const outputInterval = config.outputInterval || config.interval;
 
   return cached(
     `candles:${normalized}:${key}`,
@@ -483,19 +502,26 @@ export async function getCandles(symbol, timeframe = '1d') {
           });
         }
         if (!candles.length) throw new Error(`No price history found for ${normalized}`);
+        const resampled = Boolean(config.resampleSeconds);
+        const series = resampled
+          ? resampleIntoSubBuckets(candles, 60, config.resampleSeconds, MAX_CANDLES)
+          : capCandles(candles, MAX_CANDLES);
+        if (!series.length) throw new Error(`No price history found for ${normalized}`);
         return {
           symbol: meta.symbol || normalized,
           name: meta.longName || meta.shortName || meta.symbol || normalized,
           timeframe: key,
-          interval: config.interval,
+          interval: outputInterval,
           intraday: config.intraday,
+          resampled,
+          baseInterval: resampled ? config.interval : null,
           currency: meta.currency || 'USD',
           timezone: meta.exchangeTimezoneName || '',
-          candles,
+          candles: series,
           previousClose,
           last: price,
           source: 'Yahoo Finance',
-          note: null,
+          note: resampled ? config.note : null,
         };
       } catch (err) {
         if (!isQuietYahooError(err)) {
@@ -506,6 +532,44 @@ export async function getCandles(symbol, timeframe = '1d') {
     },
     { staleMs: 2 * DAY_MS, label: `candles ${normalized} ${key}` }
   );
+}
+
+/**
+ * Small live refresh for fast charts: returns one updated candle (and the live price)
+ * instead of the whole series. Only 10s and 1min are supported.
+ */
+export async function getLatestCandle(symbol, timeframe = '10s') {
+  const normalized = String(symbol).toUpperCase();
+  const key = String(timeframe || '10s').toLowerCase();
+  if (!tailTimeframeConfig(key)) {
+    const err = new Error('Latest candle refresh is supported for 10s and 1min timeframes.');
+    err.status = 400;
+    throw err;
+  }
+  const series = await getCandles(normalized, key);
+  let quote = null;
+  try {
+    quote = await getQuote(normalized);
+  } catch {
+    quote = null;
+  }
+  const applied = applyLatestQuote(series, quote, key);
+  return {
+    symbol: series.symbol,
+    name: series.name,
+    timeframe: key,
+    interval: series.interval,
+    intraday: series.intraday,
+    resampled: series.resampled,
+    baseInterval: series.baseInterval,
+    currency: series.currency,
+    timezone: series.timezone,
+    source: series.source,
+    quoteSource: quote?.source || series.source,
+    note: series.note,
+    previousClose: series.previousClose,
+    ...applied,
+  };
 }
 
 export async function getDaily(symbol) {

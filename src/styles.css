@@ -6169,6 +6169,12 @@ a.holding-symbol:hover {
   color: var(--muted);
 }
 
+.meta-chip.resampled-chip {
+  border-color: rgba(245, 184, 74, 0.45);
+  background: rgba(245, 184, 74, 0.1);
+  color: #ffd48f;
+}
+
 .chart-tf-tabs {
   display: flex;
   width: 100%;
@@ -6178,8 +6184,9 @@ a.holding-symbol:hover {
 .chart-tf-tabs .range-tab {
   flex: 1;
   min-width: 0;
-  padding: 0 4px;
-  font-size: 11px;
+  padding: 0 2px;
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
 }
 
 .chart-note {

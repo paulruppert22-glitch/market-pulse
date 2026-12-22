@@ -333,7 +333,7 @@ export interface AccountSettings {
   streamerMode: boolean;
 }
 
-export type CandleTimeframe = '1d' | '1w' | '1m' | '5m' | '15m' | '1h';
+export type CandleTimeframe = '1d' | '1w' | '1m' | '5m' | '15m' | '1h' | '1min' | '10s';
 
 export interface Candle {
   t: number;
@@ -350,6 +350,8 @@ export interface CandlesResponse {
   timeframe: CandleTimeframe | string;
   interval: string;
   intraday: boolean;
+  resampled?: boolean;
+  baseInterval?: string | null;
   currency: string;
   timezone: string;
   candles: Candle[];
@@ -357,6 +359,29 @@ export interface CandlesResponse {
   last: number;
   source: string;
   note: string | null;
+}
+
+export interface LatestCandleResponse {
+  symbol: string;
+  name: string;
+  timeframe: string;
+  interval: string;
+  intraday: boolean;
+  resampled?: boolean;
+  baseInterval?: string | null;
+  currency: string;
+  timezone: string;
+  source: string;
+  quoteSource?: string;
+  note: string | null;
+  previousClose: number;
+  candle: Candle | null;
+  appended: boolean;
+  active: boolean;
+  marketState: string;
+  last: number;
+  bucketSeconds: number;
+  updatedAt: number;
 }
 
 export interface PortfolioMutationResponse {
