@@ -391,6 +391,55 @@ export interface PortfolioMutationResponse {
   addedHoldings?: Holding[];
 }
 
+export interface IdeaMetrics {
+  bars: number;
+  sma50: number | null;
+  sma200: number | null;
+  return1M: number | null;
+  return3M: number | null;
+  volumeAvg10: number | null;
+  volumeAvg50: number | null;
+  volumeRatio: number | null;
+  upWeeks: number | null;
+  downWeeks: number | null;
+  weeksCounted: number | null;
+  priceVsSma50Percent: number | null;
+  sma50VsSma200Percent: number | null;
+}
+
+export interface StockIdea {
+  symbol: string;
+  name: string;
+  exchange: string;
+  currency: string;
+  price: number;
+  changePercent: number | null;
+  marketCap: number | null;
+  peRatio: number | null;
+  peBasis: string | null;
+  source: string;
+  score: number;
+  scoreParts: { primary: number; secondary: number };
+  reason: string;
+  metrics: IdeaMetrics;
+}
+
+export interface IdeasResponse {
+  buy: StockIdea[];
+  short: StockIdea[];
+  buyCount: number;
+  shortCount: number;
+  listLimit: number;
+  universeSize: number;
+  scanned: number;
+  updatedAt: number;
+  refreshMs: number;
+  shortWarning: string;
+  disclaimer: string;
+  source: string;
+  rules: { buy: string; short: string };
+}
+
 export interface ScreenshotRow {
   symbol: string;
   name: string;

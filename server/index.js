@@ -15,6 +15,7 @@ import {
 } from './yahoo.js';
 import { analyzeSymbol } from './analysis.js';
 import { listDiscovery } from './discovery.js';
+import { getIdeas } from './ideas.js';
 import { getMarketNews, getNewsForSymbols, getPerStockNews } from './news.js';
 import { applyNewsPriority, planWatchlistNews } from './newsPriority.js';
 import {
@@ -474,6 +475,14 @@ app.delete(
 app.get('/api/discovery', (req, res) => {
   res.json(listDiscovery());
 });
+
+// ---------- Stock ideas (buy and short lists built from live data) ----------
+app.get(
+  '/api/ideas',
+  asyncRoute(async (req, res) => {
+    res.json(await getIdeas());
+  })
+);
 
 // ---------- Search ----------
 app.get(
@@ -1021,6 +1030,15 @@ export function startServer({ port = PORT, host = HOST } = {}) {
     console.log(`Alert checker runs every ${Math.round(ALERT_CHECK_INTERVAL_MS / 1000)} seconds.`);
     startAlertTimer();
   });
+
+  // Warm the Ideas cache in the background so the first visit to the tab is quick.
+  getIdeas()
+    .then((snapshot) => {
+      console.log(
+        `[ideas] Scanned ${snapshot.scanned} stocks: ${snapshot.buyCount} buy and ${snapshot.shortCount} short matches.`
+      );
+    })
+    .catch((err) => console.warn(`[ideas] Warmup skipped: ${err.message}`));
 
   function shutdown(signal) {
     console.log(`Received ${signal}. Shutting down.`);

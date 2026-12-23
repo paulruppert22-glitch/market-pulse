@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Bell, CandlestickChart, Newspaper, PieChart, Sparkles, Star } from 'lucide-react';
+import { Bell, CandlestickChart, Lightbulb, Newspaper, PieChart, Sparkles, Star } from 'lucide-react';
 import { useAlerts } from '../AlertsContext';
 
 const TABS = [
@@ -9,6 +9,7 @@ const TABS = [
   { to: '/news', label: 'News', icon: Newspaper },
   { to: '/alerts', label: 'Alerts', icon: Bell },
   { to: '/analysis', label: 'Analysis', icon: Sparkles },
+  { to: '/ideas', label: 'Ideas', icon: Lightbulb },
 ];
 
 export function BottomNav() {

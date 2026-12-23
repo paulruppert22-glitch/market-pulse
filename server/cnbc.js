@@ -398,6 +398,49 @@ export async function getCnbcBatchQuotes(symbols) {
   return result;
 }
 
+/**
+ * Compact quote rows for the Ideas screen: one CNBC request covers many stocks.
+ * Only fields that come straight from the CNBC quote feed are returned.
+ */
+export async function getCnbcIdeaQuotes(symbols) {
+  const normalized = Array.from(
+    new Set(symbols.map((symbol) => String(symbol || '').trim().toUpperCase()).filter(Boolean))
+  );
+  const result = new Map();
+  if (!normalized.length) return result;
+  const quoteMap = await fetchCnbcQuotesRaw(normalized);
+  for (const symbol of normalized) {
+    const raw = quoteMap.get(symbol);
+    if (!raw) continue;
+    const price = parseNumber(raw.last);
+    if (price == null || price <= 0) continue;
+    const change = parseNumber(raw.change) ?? 0;
+    const previousClose = parseNumber(raw.previous_day_closing) ?? price - change;
+    const changePercent =
+      parseNumber(raw.change_pct) ?? (previousClose > 0 ? (change / previousClose) * 100 : null);
+    const peRatio = parseNumber(raw.pe);
+    result.set(symbol, {
+      symbol,
+      name: raw.name || raw.shortName || symbol,
+      exchange: raw.exchange || '',
+      currency: raw.currencyCode || 'USD',
+      price,
+      previousClose,
+      change,
+      changePercent,
+      volume: parseNumber(raw.volume),
+      fiftyTwoWeekHigh: parseNumber(raw.yrhiprice),
+      fiftyTwoWeekLow: parseNumber(raw.yrloprice),
+      marketCap: parseCompact(raw.mktcapView),
+      peRatio,
+      peBasis: peRatio != null ? 'latest reported' : null,
+      sharesOutstanding: parseCompact(raw.sharesout),
+      source: 'CNBC',
+    });
+  }
+  return result;
+}
+
 export async function getCnbcFallbackChart(symbol, rangeKey) {
   const normalized = String(symbol).toUpperCase();
   const key = String(rangeKey || '1d').toLowerCase();
