@@ -454,3 +454,126 @@ export interface ScreenshotImportResponse {
   rawText: string;
   message: string | null;
 }
+
+export type NewsletterKind = 'daily' | 'extra';
+
+export interface NewsletterNewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  source: string;
+  publishedAt: number;
+  link: string;
+}
+
+export interface NewsletterIndexMove {
+  symbol: string;
+  label: string;
+  value: number;
+  previousClose: number | null;
+  change: number | null;
+  changePercent: number | null;
+}
+
+export interface NewsletterSectorMove {
+  symbol: string;
+  label: string;
+  value: number;
+  changePercent: number | null;
+}
+
+export interface NewsletterMover {
+  symbol: string;
+  name: string;
+  price: number;
+  changePercent: number;
+}
+
+export interface NewsletterPersonalStock {
+  symbol: string;
+  name: string;
+  sources: ('portfolio' | 'watchlist')[];
+  price: number | null;
+  previousClose: number | null;
+  changePercent: number | null;
+  currency: string;
+  source: string | null;
+  note: string | null;
+  news: NewsletterNewsItem[];
+}
+
+export interface NewsletterPersonal {
+  scope: 'personal' | 'general';
+  symbols: NewsletterPersonalStock[];
+  portfolioCount: number;
+  watchlistCount: number;
+  totalFound: number;
+  note: string | null;
+}
+
+export interface NewsletterMarket {
+  date: string;
+  dateLabel: string;
+  mode: 'daily' | 'extra';
+  summary: string;
+  indices: NewsletterIndexMove[];
+  sectors: NewsletterSectorMove[];
+  gainers: NewsletterMover[];
+  losers: NewsletterMover[];
+  moverMinPercent: number;
+  scan: { scanned: number; universeSize: number; advancers: number; decliners: number };
+  news: NewsletterNewsItem[];
+  notes: string[];
+  missing: string[];
+  sources: string[];
+}
+
+export interface NewsletterIssue {
+  id: string;
+  kind: NewsletterKind;
+  date: string;
+  dateLabel: string;
+  createdAt: number;
+  title: string;
+  asOfLabel: string;
+  market: NewsletterMarket;
+  personal: NewsletterPersonal;
+  disclaimer: string;
+}
+
+export interface NewsletterIssueSummary {
+  id: string;
+  kind: NewsletterKind;
+  date: string;
+  dateLabel: string;
+  title: string;
+  createdAt: number;
+  scope: 'personal' | 'general';
+  symbolCount: number;
+}
+
+export interface NewsletterExtraState {
+  usedToday: boolean;
+  todayDate: string;
+  availableAt: number;
+  availableLabel: string;
+  createdIssueId: string | null;
+  createdAt: number | null;
+  createdLabel: string | null;
+}
+
+export interface NewsletterState {
+  todayDate: string;
+  latestDailyId: string;
+  dailyDate: string;
+  dailyIsToday: boolean;
+  newestIssueId: string | null;
+  latest: NewsletterIssue | null;
+  latestDaily: NewsletterIssue | null;
+  issues: NewsletterIssueSummary[];
+  extra: NewsletterExtraState;
+  email: { enabled: boolean; note: string };
+  refreshMs: number;
+  serverTime: number;
+  createdIssueId?: string;
+}

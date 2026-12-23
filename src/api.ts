@@ -61,11 +61,20 @@ export function apiGet<T>(path: string, timeoutMs = 20000): Promise<T> {
   return request<T>(path, {}, timeoutMs);
 }
 
-export function apiSend<T>(path: string, method: 'POST' | 'PUT' | 'DELETE' | 'PATCH', body?: unknown): Promise<T> {
-  return request<T>(path, {
-    method,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+export function apiSend<T>(
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE' | 'PATCH',
+  body?: unknown,
+  timeoutMs = 20000
+): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    },
+    timeoutMs
+  );
 }
 
 // Sends an image file as the raw request body (used by the portfolio screenshot import).

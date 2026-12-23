@@ -16,6 +16,13 @@ import {
 import { analyzeSymbol } from './analysis.js';
 import { listDiscovery } from './discovery.js';
 import { getIdeas } from './ideas.js';
+import {
+  createExtraIssue,
+  getNewsletterIssue,
+  getNewsletterState,
+  startNewsletterScheduler,
+  stopNewsletterScheduler,
+} from './newsletters.js';
 import { getMarketNews, getNewsForSymbols, getPerStockNews } from './news.js';
 import { applyNewsPriority, planWatchlistNews } from './newsPriority.js';
 import {
@@ -481,6 +488,30 @@ app.get(
   '/api/ideas',
   asyncRoute(async (req, res) => {
     res.json(await getIdeas());
+  })
+);
+
+// ---------- Newsletter (daily issue after the close, one personal issue per user, one extra per day) ----------
+app.get(
+  '/api/newsletters',
+  asyncRoute(async (req, res) => {
+    res.json(await getNewsletterState(req.user.id));
+  })
+);
+
+app.post(
+  '/api/newsletters/extra',
+  asyncRoute(async (req, res) => {
+    const issue = await createExtraIssue(req.user.id);
+    const state = await getNewsletterState(req.user.id);
+    res.status(201).json({ ...state, createdIssueId: issue.id });
+  })
+);
+
+app.get(
+  '/api/newsletters/issues/:id',
+  asyncRoute(async (req, res) => {
+    res.json({ issue: await getNewsletterIssue(req.user.id, req.params.id) });
   })
 );
 
@@ -1029,6 +1060,7 @@ export function startServer({ port = PORT, host = HOST } = {}) {
     console.log(`Data directory: ${getDataDir()}`);
     console.log(`Alert checker runs every ${Math.round(ALERT_CHECK_INTERVAL_MS / 1000)} seconds.`);
     startAlertTimer();
+    startNewsletterScheduler();
   });
 
   // Warm the Ideas cache in the background so the first visit to the tab is quick.
@@ -1043,6 +1075,7 @@ export function startServer({ port = PORT, host = HOST } = {}) {
   function shutdown(signal) {
     console.log(`Received ${signal}. Shutting down.`);
     if (alertTimer) clearInterval(alertTimer);
+    stopNewsletterScheduler();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   }

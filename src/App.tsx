@@ -10,6 +10,7 @@ import AnalysisPage from './pages/AnalysisPage';
 import AuthScreen, { AuthSplash } from './pages/AuthScreen';
 import ChartsPage from './pages/ChartsPage';
 import IdeasPage from './pages/IdeasPage';
+import NewsletterPage from './pages/NewsletterPage';
 import NewsPage from './pages/NewsPage';
 import PortfolioPage from './pages/PortfolioPage';
 import SettingsPage from './pages/SettingsPage';
@@ -43,6 +44,7 @@ function SignedInApp({ userId }: { userId: string }) {
               <Route path="/alerts" element={<AlertsPage />} />
               <Route path="/analysis" element={<AnalysisPage />} />
               <Route path="/ideas" element={<IdeasPage />} />
+              <Route path="/newsletter" element={<NewsletterPage />} />
               <Route path="/account" element={<AccountPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
